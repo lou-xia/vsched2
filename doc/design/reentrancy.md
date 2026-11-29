@@ -39,7 +39,7 @@ applies_to:
 - 方向：把调度器内数据结构改为无锁结构（如 Dmitry Vyukov 的有界 MPMC 队列），且需要维持半更新状态受保护。
 - 锁盘点与可无锁化性见 [analysis/reentrancy/locks.md](../analysis/reentrancy/locks.md)：仅保护单队列的锁可直接替换；`StackHandler`、`BlockQueue` 和任务状态锁需要额外设计。
 - 尚未设计：具体队列选型、容量、内存回收、ABA/所有权、与 `ReadyQueue`/`BlockQueue`/`Scheduler` 的接口影响。
-- 相关 Q：Q-006、Q-008、Q-009、Q-011、Q-012、Q-014。
+- 相关 Q：Q-006、Q-008、Q-009、Q-011、Q-012、Q-014、Q-053。当前倾向 Q-053 不实现完全无锁化，以降低修改面。
 - 拆分条件：数据结构/算法选定、接口影响明确后，再建 `lock-free-scheduler.md`。
 
 ## 共同不变量
@@ -81,6 +81,8 @@ applies_to:
 - **Q-050**：per-CPU 变量与 CPU 迁移的一致性（见 [kernel-shadow-task.md](kernel-shadow-task.md) 的 per-CPU K 候选）。
 - **Q-051**：内核态任务被中断时，上下文是否也使用影子任务；当前倾向沿用原设计。
 - **Q-052**：是否同时实现内核态可重入；与 Q-018、Q-049、Q-051 的关联见 [analysis/reentrancy/q-dependencies.md](../analysis/reentrancy/q-dependencies.md)。
+- **Q-053**：此次重构是否完全实现调度器无锁化；当前倾向不实现。
+- **Q-054**：此次重构是否修改多步状态更新；当前倾向不修改。
 - 无锁数据结构的选型、容量和内存回收；影子任务与无锁结构的组合验证。
 
 ## 验证

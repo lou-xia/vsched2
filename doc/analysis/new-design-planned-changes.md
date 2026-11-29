@@ -136,3 +136,4 @@ applies_to:
 - `Q-049`（leaning）：`trap_handler` 完成后直接恢复内核影子任务，还是正常走调度。
 - `Q-050`（open）：用户调度器使用 per-CPU 变量时被中断，恢复后不能按旧 `cpuid` 操作原 CPU 变量；K 完成标志需原子同步，可能由其它 CPU 上的任务完成。
 - `Q-051`（leaning）：内核态任务被中断时，上下文是否也使用影子任务；倾向沿用原设计。
+- `Q-052`（open）：是否同时实现内核态可重入；与 Q-018/Q-049/Q-051 的关联见 `analysis/reentrancy/q-dependencies.md`。

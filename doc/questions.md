@@ -28,9 +28,6 @@
 
 | ID | 优先级 | 问题 | 类型 | 影响 | 现状/倾向 | 阻塞谁 | 详见 | 状态 |
 |---|---|---|---|---|---|---|---|---|
-| Q-041 | P1 | 如何实现跨进程唤醒用户任务，并让唤醒携带数据？ | 设计 | 跨进程唤醒/IPC | 方案选定 VVAR 接收队列；数据/无在线任务/抢占等未决 | IPC/Step 2 | [设计·跨进程唤醒](design/cross-process-wake.md)、[0003 Step 2](plans/0003-scheduler-refactor/README.md) | leaning |
-| Q-042 | P1 | 同步系统调用与异步系统调用是否共用 TrapInfo 发送队列？ | 设计 | 队列/安全/所有权 | 可能复用；队列需放 VVAR，安全/所有权未定 | IPC/Step 2 | [设计·通信](design/communication.md)、[0003 Step 2](plans/0003-scheduler-refactor/README.md) | open |
-| Q-044 | P1 | 接收方进程没有在线任务时，接收队列如何搬运任务并更新进程优先级？ | 设计 | 优先级/接收队列 | 接收队列不参与优先级；无在线任务时无法及时搬运 | 通信/Step 2 | [设计·通信](design/communication.md) | open |
 | Q-048 | P1 | 内核态可能同时操作用户态任务和内核态任务两种 `Task` 实现，但 `TaskVirtImpl` 不支持运行时多态（只能绑定一个实现），如何统一/选择？ | 接口 | 任务多态/内核访问 | 未定；`TaskVirtImpl` 只能绑定一个实现 | 可重入/Step 3 | [可重入·空间维度](<draft/可重入分析/调度器可重入设计文档.md#空间维度共享数据列表>)、[interface.rs:10](../src/interface.rs#L10) | open |
 | Q-022 | P2 | 异步系统调用模块是否独立 vDSO / 归入 IPC 模块？ | 设计 | 模块边界 | 倾向独立 | 模块拆分 | [代码实现设计·异步系统调用模块](<draft/新版设计/共享调度器模块代码实现设计.md#异步系统调用模块>) | leaning |
 
@@ -98,7 +95,10 @@
 | Q-013 | P1 | `CURRENT_VSPACE` 在用户调度器提前设置、内核看到错误地址空间，如何修？ | 并发 | 地址空间 | 新调度循环中 `CURRENT_VSPACE` 只由内核修改；用户调度器不再提前设置 | — | [0003 Step 1](plans/0003-scheduler-refactor/README.md#步骤-1调度循环修改)、[设计·调度循环](design/scheduling-loop.md) | decided |
 | Q-015 | P1 | 栈的保留与回收时机？仍被当前执行流/挂起现场引用的栈如何防止提前复用？ | 设计 | 栈生命周期 | 空闲栈池设计为 per-CPU，防止提前复用 | — | [任务切换模型](plans/0003-scheduler-refactor/任务切换模型（0003版）.drawio) | decided |
 | Q-039 | P1 | Step 1 能否阻止“中断→线程/中断”非法路径？是否必须在 Step 2 让中断处理不再走调度？ | 设计 | trap/Step 2 | 新 trap 机制保证中断后一定运行 trap_handler | — | [0003 Step 2](plans/0003-scheduler-refactor/README.md) | decided |
+| Q-041 | P1 | 如何实现跨进程唤醒用户任务，并让唤醒携带数据？ | 设计 | 跨进程唤醒/IPC | 数据随接收队列传递；接收方调度器搬入就绪队列时通过 `Task` 接口写入 TCB；发送方不能调用目标进程的 Task 接口 | — | [D-005](decisions/0005-receive-queue-priority-and-tcb-data.md)、[设计·跨进程唤醒](design/cross-process-wake.md) | decided |
+| Q-042 | P1 | 同步系统调用与异步系统调用是否共用 TrapInfo 发送队列？ | 设计 | trap 队列/优先级 | 不共用；两条独立队列；`trap_handler` 优先同步 trap，再异步系统调用；影子任务恢复前仍需同步 trap 队列 | — | [设计·通信](design/communication.md#同步-trap-与异步系统调用) | decided |
 | Q-043 | P1 | 一对一接收方用 `SchedAction::JustBlock` 等待发送方时，如何避免丢失唤醒？ | 并发 | 唤醒/所有权 | 改用 Future 阻塞流程；接收队列任务按唤醒流程，未阻塞只改 action 为 `Yield` | — | [设计·通信·一对一](design/communication.md#接收方无批处理要求一对一)、[方案2流程图](<archive/2.清晰调度器边界修改/任务及其状态变化流程图（新版，方案2）.drawio>) | decided |
+| Q-044 | P1 | 接收方进程没有在线任务或优先级低时，接收队列如何搬运任务并更新进程优先级？ | 设计 | 优先级/接收队列 | 接收队列自身计算优先级，唤醒方可更新；搬入就绪队列时任务优先级重置为最低；内核同时计入接收队列与就绪队列优先级 | — | [D-005](decisions/0005-receive-queue-priority-and-tcb-data.md)、[设计·跨进程唤醒](design/cross-process-wake.md) | decided |
 | Q-045 | P1 | 批处理接收方任务如何公布自身任务指针？ | 接口 | 指针/所有权 | 不再单独公布；VVAR 共享阻塞队列 + 信号量，发送唤醒后放入接收队列 | — | [设计·通信·批处理](design/communication.md#接收方有批处理要求多对一) | decided |
 | Q-046 | P1 | 如何判断批处理接收方任务不在线，并与唤醒同步以避免丢失/重复唤醒？ | 并发 | 离线检测/唤醒 | 由共享阻塞队列信号量同步；发送唤醒、处理递减、0/负阻塞 | — | [设计·通信·批处理](design/communication.md#接收方有批处理要求多对一) | decided |
 | Q-002 | P2 | “事件源”接口是否改名？改成什么？ | 接口 | 接口/OS 适配 | 事件源已删除；旧问题关闭 | — | [0003 Step 2](plans/0003-scheduler-refactor/README.md) | dropped |

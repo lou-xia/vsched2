@@ -1,5 +1,6 @@
 ---
-status: accepted
+status: superseded
+superseded_by: [D-005]
 applies_to:
   - src/current.rs
   - src/schedule

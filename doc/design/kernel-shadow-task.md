@@ -30,10 +30,10 @@ applies_to:
 用户任务 U（用户调度器，Running 但暂停）
         │ 被内核级中断打断
         ▼
-内核影子任务 K（内核调度器，pid/vspace = U 的进程）
-        │ 保存 U 的上下文
+trap入口（内核调度器，pid/vspace = U 的进程）
+        │ 将 U 的上下文保存于 K
         ▼
-trap_handler 处理
+内核任务调度到 trap_handler 处理
         │ 直接恢复 / 正常调度（Q-049）
         ▼
 krun_utask(K) → 恢复 U 的上下文，CURRENT_TASK = U
@@ -58,7 +58,7 @@ U 继续运行
 1. 用户任务 U 在用户态或用户调度器内被中断。
 2. trap 入口创建/取得对应的内核影子任务 K；K 的 pid/地址空间设为 U 所在进程。
 3. 内核在 K 的 TCB 中保存 U 的中断上下文，而不是在 U 的 TCB 中保存。
-4. U 保持 `Running`；K 进入内核调度器。
+4. U 保持 `Running`；以K为`CURRENT_TASK`进入内核调度器，可能选择`trap_handler`，也可能选择优先级更高的任务。
 5. `trap_handler` 处理 trap。
 6. 处理完成后有两种选择（Q-049）：
    - 直接恢复 K：不走调度，K 恢复 U 的上下文后返回用户态；

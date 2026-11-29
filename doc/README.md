@@ -130,7 +130,8 @@ vsched2/
     │   ├── 0001-user-task-interrupt-ownership.md  # existing：D-001
     │   ├── 0002-cross-process-wake.md           # existing：D-002
     │   ├── 0003-receive-queue-communication.md  # existing：D-003
-    │   └── 0004-kernel-shadow-task.md           # existing：D-004
+    │   ├── 0004-kernel-shadow-task.md           # existing：D-004
+    │   └── 0005-receive-queue-priority-and-tcb-data.md  # existing：D-005
     ├── plans/
     │   ├── README.md             # existing：计划索引
     │   └── 0003-scheduler-refactor/      # existing：README + step-*

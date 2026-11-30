@@ -1,0 +1,66 @@
+<mxfile host="65bd71144e">
+    <diagram id="wlm86BaMWPotI_JdFAZS" name="第 1 页">
+        <mxGraphModel dx="632" dy="604" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="827" pageHeight="1169" math="0" shadow="0">
+            <root>
+                <mxCell id="0"/>
+                <mxCell id="1" parent="0"/>
+                <mxCell id="xKAliu2jwUuP_74CObYp-8" edge="1" parent="1" source="xKAliu2jwUuP_74CObYp-1" style="edgeStyle=none;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fillColor=#f8cecc;strokeColor=#b85450;" target="xKAliu2jwUuP_74CObYp-7">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="xKAliu2jwUuP_74CObYp-1" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" value="回收调度器栈" vertex="1">
+                    <mxGeometry height="40" width="120" x="120" y="239" as="geometry"/>
+                </mxCell>
+                <mxCell id="xKAliu2jwUuP_74CObYp-2" edge="1" parent="1" source="xKAliu2jwUuP_74CObYp-3" style="edgeStyle=none;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fillColor=#f8cecc;strokeColor=#b85450;" target="xKAliu2jwUuP_74CObYp-1">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="xKAliu2jwUuP_74CObYp-3" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" value="&lt;span style=&quot;color: rgb(0, 0, 0);&quot;&gt;调度器使用的栈类型&lt;/span&gt;" vertex="1">
+                    <mxGeometry height="80" width="120" x="120" y="120" as="geometry"/>
+                </mxCell>
+                <mxCell id="xKAliu2jwUuP_74CObYp-4" parent="1" style="text;html=1;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=0;fillColor=none;strokeColor=none;" value="非空栈" vertex="1">
+                    <mxGeometry height="30" width="60" x="230" y="130" as="geometry"/>
+                </mxCell>
+                <mxCell id="xKAliu2jwUuP_74CObYp-5" parent="1" style="text;html=1;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=0;fillColor=none;strokeColor=none;" value="空栈" vertex="1">
+                    <mxGeometry height="30" width="60" x="170" y="200" as="geometry"/>
+                </mxCell>
+                <mxCell id="xKAliu2jwUuP_74CObYp-6" edge="1" parent="1" source="xKAliu2jwUuP_74CObYp-3" style="edgeStyle=orthogonalEdgeStyle;html=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fillColor=#f8cecc;strokeColor=#b85450;" target="xKAliu2jwUuP_74CObYp-7" value="">
+                    <mxGeometry relative="1" x="-0.001" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="260" y="160"/>
+                            <mxPoint x="260" y="295"/>
+                            <mxPoint x="180" y="295"/>
+                        </Array>
+                        <mxPoint x="240" y="285" as="sourcePoint"/>
+                        <mxPoint x="180" y="524" as="targetPoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="xKAliu2jwUuP_74CObYp-10" edge="1" parent="1" source="xKAliu2jwUuP_74CObYp-7" style="edgeStyle=none;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fillColor=#f8cecc;strokeColor=#b85450;" target="xKAliu2jwUuP_74CObYp-9">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="xKAliu2jwUuP_74CObYp-7" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" value="设置current_stack变量" vertex="1">
+                    <mxGeometry height="40" width="120" x="120" y="319.5" as="geometry"/>
+                </mxCell>
+                <mxCell id="xKAliu2jwUuP_74CObYp-12" edge="1" parent="1" source="xKAliu2jwUuP_74CObYp-9" style="edgeStyle=none;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fillColor=#f8cecc;strokeColor=#b85450;" target="xKAliu2jwUuP_74CObYp-11">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="xKAliu2jwUuP_74CObYp-9" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" value="&lt;span style=&quot;color: rgb(0, 0, 0);&quot;&gt;TaskState = Running&lt;/span&gt;" vertex="1">
+                    <mxGeometry height="40" width="120" x="120" y="400" as="geometry"/>
+                </mxCell>
+                <mxCell id="xKAliu2jwUuP_74CObYp-14" edge="1" parent="1" source="xKAliu2jwUuP_74CObYp-11" style="edgeStyle=none;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fillColor=#f8cecc;strokeColor=#b85450;" target="xKAliu2jwUuP_74CObYp-13">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="xKAliu2jwUuP_74CObYp-11" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" value="&lt;span style=&quot;color: rgb(0, 0, 0);&quot;&gt;CURRENT_TASK=&lt;/span&gt;&lt;div&gt;&lt;span style=&quot;color: rgb(0, 0, 0);&quot;&gt;对应用户态任务&lt;/span&gt;&lt;/div&gt;" vertex="1">
+                    <mxGeometry height="40" width="120" x="120" y="480" as="geometry"/>
+                </mxCell>
+                <mxCell id="xKAliu2jwUuP_74CObYp-16" edge="1" parent="1" source="xKAliu2jwUuP_74CObYp-13" style="edgeStyle=none;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fillColor=#f8cecc;strokeColor=#b85450;" target="xKAliu2jwUuP_74CObYp-15">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="xKAliu2jwUuP_74CObYp-13" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" value="恢复影子任务&lt;div&gt;中断上下文&lt;/div&gt;" vertex="1">
+                    <mxGeometry height="40" width="120" x="120" y="560" as="geometry"/>
+                </mxCell>
+                <mxCell id="xKAliu2jwUuP_74CObYp-15" parent="1" style="rounded=0;whiteSpace=wrap;html=1;dashed=1;" value="用户任务内部" vertex="1">
+                    <mxGeometry height="40" width="120" x="120" y="640" as="geometry"/>
+                </mxCell>
+            </root>
+        </mxGraphModel>
+    </diagram>
+</mxfile>

@@ -1,0 +1,132 @@
+<mxfile host="65bd71144e">
+    <diagram id="-YBeBzldayc5T130vKKD" name="第 1 页">
+        <mxGraphModel dx="632" dy="604" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="827" pageHeight="1169" math="0" shadow="0">
+            <root>
+                <mxCell id="0"/>
+                <mxCell id="1" parent="0"/>
+                <mxCell id="YYiVzj_i2NQrvxih1cRS-1" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;rounded=0;fontColor=#000000;" value="trap_handler是一个单独任务，因此其不对应调度循环图中的任何部分。&lt;div&gt;&lt;br&gt;&lt;/div&gt;&lt;div&gt;trap_handler的运行过程关中断，且不执行耗时任务，不会在trap处理程序中阻塞。&lt;/div&gt;" vertex="1">
+                    <mxGeometry height="50" width="480" x="40" y="1120" as="geometry"/>
+                </mxCell>
+                <mxCell id="YYiVzj_i2NQrvxih1cRS-26" edge="1" parent="1" source="YYiVzj_i2NQrvxih1cRS-3" style="edgeStyle=none;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="YYiVzj_i2NQrvxih1cRS-25">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="YYiVzj_i2NQrvxih1cRS-3" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="直接运行trap处理程序" vertex="1">
+                    <mxGeometry height="40" width="120" x="200" y="600" as="geometry"/>
+                </mxCell>
+                <mxCell id="YYiVzj_i2NQrvxih1cRS-23" edge="1" parent="1" source="YYiVzj_i2NQrvxih1cRS-6" style="edgeStyle=none;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fillColor=#f8cecc;strokeColor=#b85450;" target="YYiVzj_i2NQrvxih1cRS-3">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="YYiVzj_i2NQrvxih1cRS-24" edge="1" parent="1" source="YYiVzj_i2NQrvxih1cRS-6" style="edgeStyle=orthogonalEdgeStyle;html=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fillColor=#f8cecc;strokeColor=#b85450;" target="YYiVzj_i2NQrvxih1cRS-12">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="YYiVzj_i2NQrvxih1cRS-6" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" value="trap处理是否&lt;div&gt;耗时或可能阻塞&lt;/div&gt;" vertex="1">
+                    <mxGeometry height="80" width="120" x="200" y="480" as="geometry"/>
+                </mxCell>
+                <mxCell id="YYiVzj_i2NQrvxih1cRS-43" edge="1" parent="1" source="YYiVzj_i2NQrvxih1cRS-12" style="edgeStyle=orthogonalEdgeStyle;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;fillColor=#f8cecc;strokeColor=#b85450;">
+                    <mxGeometry relative="1" x="0.002" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="420" y="680"/>
+                        </Array>
+                        <mxPoint x="520" y="680" as="targetPoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="YYiVzj_i2NQrvxih1cRS-12" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" value="在新任务中&lt;div&gt;运行trap处理程序&lt;/div&gt;&lt;div&gt;且唤醒被trap任务&lt;/div&gt;" vertex="1">
+                    <mxGeometry height="40" width="120" x="360" y="600" as="geometry"/>
+                </mxCell>
+                <mxCell id="YYiVzj_i2NQrvxih1cRS-14" parent="1" style="text;html=1;align=center;verticalAlign=middle;resizable=0;points=[];autosize=1;strokeColor=none;fillColor=none;" value="是" vertex="1">
+                    <mxGeometry height="30" width="40" x="320" y="490" as="geometry"/>
+                </mxCell>
+                <mxCell id="YYiVzj_i2NQrvxih1cRS-39" edge="1" parent="1" source="YYiVzj_i2NQrvxih1cRS-20" style="edgeStyle=none;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="YYiVzj_i2NQrvxih1cRS-36">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint x="270" y="280" as="targetPoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="YYiVzj_i2NQrvxih1cRS-20" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="&lt;div&gt;&lt;font style=&quot;color: rgb(0, 0, 0);&quot;&gt;开始&lt;/font&gt;&lt;/div&gt;" vertex="1">
+                    <mxGeometry height="40" width="120" x="40" y="280" as="geometry"/>
+                </mxCell>
+                <mxCell id="YYiVzj_i2NQrvxih1cRS-30" edge="1" parent="1" source="YYiVzj_i2NQrvxih1cRS-22" style="edgeStyle=none;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="YYiVzj_i2NQrvxih1cRS-28">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="YYiVzj_i2NQrvxih1cRS-22" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="原任务设置为就绪" vertex="1">
+                    <mxGeometry height="40" width="120" x="200" y="800" as="geometry"/>
+                </mxCell>
+                <mxCell id="YYiVzj_i2NQrvxih1cRS-27" edge="1" parent="1" source="YYiVzj_i2NQrvxih1cRS-25" style="edgeStyle=none;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="YYiVzj_i2NQrvxih1cRS-22">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="YYiVzj_i2NQrvxih1cRS-42" edge="1" parent="1" source="YYiVzj_i2NQrvxih1cRS-25" style="edgeStyle=none;html=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint x="520" y="720" as="targetPoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="YYiVzj_i2NQrvxih1cRS-25" parent="1" style="rhombus;whiteSpace=wrap;html=1;fontColor=#000000;" value="原任务是否阻塞" vertex="1">
+                    <mxGeometry height="80" width="120" x="200" y="680" as="geometry"/>
+                </mxCell>
+                <mxCell id="YYiVzj_i2NQrvxih1cRS-31" edge="1" parent="1" source="YYiVzj_i2NQrvxih1cRS-28" style="edgeStyle=none;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fillColor=#f8cecc;strokeColor=#b85450;" target="YYiVzj_i2NQrvxih1cRS-29">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="YYiVzj_i2NQrvxih1cRS-41" edge="1" parent="1" source="YYiVzj_i2NQrvxih1cRS-28" style="edgeStyle=none;html=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;fillColor=#f8cecc;strokeColor=#b85450;">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint x="520" y="920" as="targetPoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="YYiVzj_i2NQrvxih1cRS-28" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" value="原任务是否&lt;div&gt;是影子任务&lt;/div&gt;" vertex="1">
+                    <mxGeometry height="80" width="120" x="200" y="880" as="geometry"/>
+                </mxCell>
+                <mxCell id="YYiVzj_i2NQrvxih1cRS-40" edge="1" parent="1" source="YYiVzj_i2NQrvxih1cRS-29" style="edgeStyle=orthogonalEdgeStyle;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="YYiVzj_i2NQrvxih1cRS-32">
+                    <mxGeometry relative="1" x="-0.2864" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="260" y="1060"/>
+                            <mxPoint x="520" y="1060"/>
+                            <mxPoint x="520" y="320"/>
+                            <mxPoint x="260" y="320"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="YYiVzj_i2NQrvxih1cRS-29" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="原任务放回就绪队列" vertex="1">
+                    <mxGeometry height="40" width="120" x="200" y="1000" as="geometry"/>
+                </mxCell>
+                <mxCell id="YYiVzj_i2NQrvxih1cRS-34" edge="1" parent="1" source="YYiVzj_i2NQrvxih1cRS-32" style="edgeStyle=none;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="YYiVzj_i2NQrvxih1cRS-6">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="YYiVzj_i2NQrvxih1cRS-37" edge="1" parent="1" source="YYiVzj_i2NQrvxih1cRS-32" style="edgeStyle=orthogonalEdgeStyle;html=1;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="YYiVzj_i2NQrvxih1cRS-36">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="YYiVzj_i2NQrvxih1cRS-32" parent="1" style="rhombus;whiteSpace=wrap;html=1;fontColor=#000000;" value="&lt;span style=&quot;color: rgb(0, 0, 0);&quot;&gt;从TrapWaitQueue&lt;/span&gt;&lt;div&gt;&lt;span style=&quot;color: rgb(0, 0, 0);&quot;&gt;与（未来实现的）异步系统调用队列&lt;/span&gt;&lt;div&gt;&lt;span style=&quot;color: rgb(0, 0, 0);&quot;&gt;获取原任务和trap参数&lt;/span&gt;&lt;/div&gt;&lt;/div&gt;" vertex="1">
+                    <mxGeometry height="80" width="200" x="160" y="360" as="geometry"/>
+                </mxCell>
+                <mxCell id="YYiVzj_i2NQrvxih1cRS-35" parent="1" style="text;html=1;align=center;verticalAlign=middle;resizable=0;points=[];autosize=1;strokeColor=none;fillColor=none;" value="成功" vertex="1">
+                    <mxGeometry height="30" width="50" x="210" y="440" as="geometry"/>
+                </mxCell>
+                <mxCell id="YYiVzj_i2NQrvxih1cRS-44" edge="1" parent="1" source="YYiVzj_i2NQrvxih1cRS-36" style="edgeStyle=orthogonalEdgeStyle;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;">
+                    <mxGeometry relative="1" x="-0.1667" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="100" y="1060"/>
+                        </Array>
+                        <mxPoint x="400" y="1060" as="targetPoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="YYiVzj_i2NQrvxih1cRS-36" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="阻塞自身" vertex="1">
+                    <mxGeometry height="40" width="120" x="40" y="480" as="geometry"/>
+                </mxCell>
+                <mxCell id="YYiVzj_i2NQrvxih1cRS-38" parent="1" style="text;html=1;align=center;verticalAlign=middle;resizable=0;points=[];autosize=1;strokeColor=none;fillColor=none;" value="失败" vertex="1">
+                    <mxGeometry height="30" width="50" x="110" y="370" as="geometry"/>
+                </mxCell>
+                <mxCell id="YYiVzj_i2NQrvxih1cRS-45" parent="1" style="text;html=1;align=center;verticalAlign=middle;resizable=0;points=[];autosize=1;strokeColor=none;fillColor=none;" value="否" vertex="1">
+                    <mxGeometry height="30" width="40" x="220" y="560" as="geometry"/>
+                </mxCell>
+                <mxCell id="YYiVzj_i2NQrvxih1cRS-47" parent="1" style="text;html=1;align=center;verticalAlign=middle;resizable=0;points=[];autosize=1;strokeColor=none;fillColor=none;" value="是" vertex="1">
+                    <mxGeometry height="30" width="40" x="220" y="760" as="geometry"/>
+                </mxCell>
+                <mxCell id="YYiVzj_i2NQrvxih1cRS-48" parent="1" style="text;html=1;align=center;verticalAlign=middle;resizable=0;points=[];autosize=1;strokeColor=none;fillColor=none;" value="否" vertex="1">
+                    <mxGeometry height="30" width="40" x="320" y="690" as="geometry"/>
+                </mxCell>
+                <mxCell id="YYiVzj_i2NQrvxih1cRS-49" parent="1" style="text;html=1;align=center;verticalAlign=middle;resizable=0;points=[];autosize=1;strokeColor=none;fillColor=none;" value="是" vertex="1">
+                    <mxGeometry height="30" width="40" x="320" y="890" as="geometry"/>
+                </mxCell>
+                <mxCell id="YYiVzj_i2NQrvxih1cRS-50" parent="1" style="text;html=1;align=center;verticalAlign=middle;resizable=0;points=[];autosize=1;strokeColor=none;fillColor=none;" value="否" vertex="1">
+                    <mxGeometry height="30" width="40" x="220" y="960" as="geometry"/>
+                </mxCell>
+            </root>
+        </mxGraphModel>
+    </diagram>
+</mxfile>

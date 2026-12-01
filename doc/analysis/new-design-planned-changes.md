@@ -72,7 +72,7 @@ applies_to:
 
 | 修改项 | 草稿计划 | 原因 | 当前实现 | 状态 | 来源 |
 |---|---|---|---|---|---|
-| `TrapInfo::handle` 只分类并发通信 | 只区分 trap 原因，向对应处理任务发送通信，不直接处理业务 | trap 处理应由专门任务完成，`trap_handler` 只做分发 | `trap_handler` 仍调用 `trap_info.handle(task)`，`handle` 仍接收被 trap 任务 | 未实现 | [数据结构修改·trap](<../draft/新版设计/数据结构修改.md#trap-相关>)、[interface.rs:140](../../src/interface.rs#L140) |
+| `TrapInfo::handle` 不收窄 | 保留 handle 的语义：不耗时、不阻塞时直接处理 trap，否则创建任务处理 | 收窄无法表达“内联/新建任务”的处理方式 | `trap_handler` 调用 `trap_info.handle(task)`，handle 直接接收任务 | 已决定（不修改） | [Q-033](../questions.md)、[interface.rs:140](../../src/interface.rs#L140) |
 | 删除 `TrapInfo::new_handler` | 不再由 `TrapInfo` 创建独立分发任务 | 分发任务应由事件源/队列管理，不应绑定在 TrapInfo 上 | `new_handler` 仍存在，`api` 和 `trap_wait_queue` 仍在用 | 未实现 | [数据结构修改·trap](<../draft/新版设计/数据结构修改.md#trap-相关>)、[interface.rs:145](../../src/interface.rs#L145) |
 | 调整 `TrapItem`/`TrapQueue`/`TrapWaitQueue` | 缓存 trap，`trap_handler` 不额外操作，处理任务再取出 | TrapInfo 属于事件源；处理任务按需取，避免重复入队 | `TrapWaitQueue::push_trap` 缓存，`trap_handler` 从队列取出 | 部分实现 | [数据结构修改·trap](<../draft/新版设计/数据结构修改.md#trap-相关>)、[trap_wait_queue.rs:89](../../src/schedule/trap_wait_queue.rs#L89) |
 | 删除 `IdleHandler`/`IdleHandlerQueue` | 去掉空闲分发任务管理 | 与新的队列/任务复用机制重复 | 没有 `IdleHandler` 类型，但 `TrapWaitQueue.idle_handlers` 字段和 `get_idle_handler` 仍在 | 部分实现 | [数据结构修改·trap](<../draft/新版设计/数据结构修改.md#trap-相关>)、[trap_wait_queue.rs:39](../../src/schedule/trap_wait_queue.rs#L39) |
@@ -102,7 +102,7 @@ applies_to:
 
 - 草稿里**已经落地**的主要是：`SchedAction`、合并 `ktrap_entry`/`utrap_entry`、TrapInfo 在入口后入队、`pid`/`is_kernel` 分开。
 - **部分落地**：取消通用保存上下文接口、`trap_entry` 补充预保存栈、`TrapWaitQueue` 缓存 trap、`IdleHandler`（类型已删、字段还在）、`into_user` 用户栈管理。
-- **未实现且影响接口的**：删除 `Blocking`、`set_state` 只读化、`context_type`、`register_waker`、`resched`/`restore_context` 改名、`dealloc` 清理、事件源改名/职责扩展、`TrapInfo::handle` 收窄、删除 `new_handler`。
+- **未实现且影响接口的**：删除 `Blocking`、`set_state` 只读化、`context_type`、`register_waker`、`resched`/`restore_context` 改名、`dealloc` 清理、事件源改名/职责扩展、删除 `new_handler`。
 - **未实现或待定的设计项**：`trap_handler` 合并、内核/用户 TCB 统一、上下文容器、事件源动态创建、`sources` 活跃标志、VVAR 优先级收敛（Q-038）、`into_user` 用户栈回收。
 - **步骤 3（可重入）**：全部未实现，是 0003 计划的最后一步；上面的 Task 接口项是它的前置或后续切片。
 
@@ -114,28 +114,28 @@ applies_to:
 - `Q-002`（已关闭）：事件源删除。
 - `Q-003`：Task 接口收窄/改名。
 - `Q-004`（已关闭）：不删除 `new_handler`/`IdleHandler`。
-- `Q-008`–`Q-014`：可重入判定/上下文/交接/锁；`Q-015` 已关闭（per-CPU 空闲栈池）。
+- `Q-008`–`Q-014`（已关闭）：可重入判定/上下文/交接/锁；`Q-015` 已关闭（per-CPU 空闲栈池）。
 - `Q-020`（已关闭）：保存在各自地址空间，不统一保存。
-- `Q-021`：内核服务任务关中断。
+- `Q-021`（已关闭）：内核服务任务关中断。
 - `Q-022`：异步系统调用模块边界。
 - `Q-029`/`Q-030`（已关闭）：`trap_handler` 不合并；`TrapInfo` 在 trap 入口入队。
 - `Q-031`（已关闭）：不需要 `Task::register_waker`，协程 `poll` 自动注入 waker。
 - `Q-032`：`Task::dealloc` 需要做哪些 action/队列/锁清理。
-- `Q-033`：`TrapInfo::handle` 收窄后，处理任务通过什么接口接收通信。
+- `Q-033`（已关闭）：不收窄；handle 内联处理不耗时/不阻塞的 trap，否则创建任务。
 - `Q-034`（已关闭）：事件源删除，不再需要动态创建。
 - `Q-035`：`Context::into_user` 的用户栈分配/回收接口是否要进入 `Context` trait。
-- `Q-036`：空栈进入调度模块是否必须，以及多核同步如何解决（图中标注“理想中可以用非空栈”）。
+- `Q-036`（已关闭）：合并到 Q-016。
 - `Q-037`（已关闭）：`sources` 删除，活跃标志不再需要。
 - `Q-038`：VVAR 只共享最高优先级、进程选择在内核；原问题是是否需要全局最高优先级字段。
 - `Q-039`（已关闭）：新 trap 机制保证中断后一定运行 `trap_handler`。
-- `Q-040`：`内核态→用户态→中断` 两次特权级切换的性能开销。
+- `Q-040`（已关闭）：影子任务设计下不再出现该路径。
 - `Q-041`（已关闭）：消息数据通过 `Task`/TCB 携带；设计见 `design/cross-process-wake.md`，选型见 D-005。
 - `Q-042`（已关闭）：同步/异步系统调用使用两条独立 TrapInfo 队列；同步 trap 优先。
 - `Q-043`/`Q-044`/`Q-045`/`Q-046`（已关闭）：Future 阻塞、接收队列参与优先级、共享阻塞队列 + 信号量。
-- `Q-048`（open）：内核态同时操作用户态/内核态 `Task` 实现，`TaskVirtImpl` 不支持运行时多态。
-- `Q-049`（leaning）：`trap_handler` 完成后直接恢复内核影子任务，还是正常走调度。
+- `Q-048`（已关闭）：使用影子任务和跨进程唤醒后，调度器只访问自身任务字段，不需要解决多态。
+- `Q-049`（已关闭）：直接恢复对应的内核任务，采用 per-CPU K 停放。
 - `Q-050`（open）：用户调度器使用 per-CPU 变量时被中断，恢复后不能按旧 `cpuid` 操作原 CPU 变量；K 完成标志需原子同步，可能由其它 CPU 上的任务完成。
-- `Q-051`（leaning）：内核态任务被中断时，上下文是否也使用影子任务；倾向沿用原设计。
-- `Q-052`（open）：是否同时实现内核态可重入；与 Q-018/Q-049/Q-051 的关联见 `analysis/reentrancy/q-dependencies.md`。
-- `Q-053`（leaning）：此次重构是否完全实现调度器无锁化；倾向不实现。
-- `Q-054`（leaning）：此次重构是否修改多步状态更新；倾向不修改。
+- `Q-051`（已关闭）：内核态任务不使用影子任务，沿用原方案。
+- `Q-052`（已关闭）：不实现内核态可重入，内核调度器保持关中断。
+- `Q-053`（已关闭）：本次不实现完全无锁化。
+- `Q-054`（已关闭）：本次不修改多步状态更新。

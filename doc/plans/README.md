@@ -4,6 +4,6 @@
 
 | 计划 | 状态 | 当前切片 | 阻塞 Q |
 |---|---|---|---|
-| [0003-scheduler-refactor](0003-scheduler-refactor/README.md) | draft | 步骤 1：调度循环修改 | Q-005、Q-006、Q-007、Q-029、Q-030 |
+| [0003-scheduler-refactor](0003-scheduler-refactor/README.md) | draft | 步骤 1：调度循环修改 | Q-003、Q-016、Q-019、Q-038、Q-050 |
 
 当前只有 0003；后续计划按 `0004-...` 递增。已完成的计划进 `archive/`，不在这里保留。

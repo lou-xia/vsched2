@@ -1,5 +1,6 @@
 ---
-status: accepted
+status: superseded
+superseded_by: [D-004]
 applies_to:
   - src/interface.rs
   - src/main_loop.rs

@@ -1,5 +1,6 @@
 ---
-status: draft
+status: superseded
+superseded_by: [kernel-shadow-task.md]
 applies_to:
   - src/interface.rs
   - src/main_loop.rs
@@ -10,9 +11,7 @@ applies_to:
 
 # 用户态任务被中断后的归属与上下文
 
-> 状态：过渡稿，尚未实现。完整任务模型并入 `design/task-model.md` 后，本文件删除/归档；决策见 [D-001](../decisions/0001-user-task-interrupt-ownership.md)。`reference` 仍记录现状；本文中的“内核级中断”指用户态任务运行期间发生、由内核处理的中断。
-
-> 注意：[D-004](../decisions/0004-kernel-shadow-task.md)（proposed）提议改用内核影子任务保存上下文；若 D-004 被接受，本文“中断上下文在用户任务 TCB”等结论将被取代。
+> 状态：已被 [D-004](../decisions/0004-kernel-shadow-task.md) 和 [kernel-shadow-task.md](kernel-shadow-task.md) 取代；本文保留为 D-001 的历史过渡稿。`reference` 仍记录现状；本文中的“内核级中断”指用户态任务运行期间发生、由内核处理的中断。
 
 ## 问题/目标/非目标
 

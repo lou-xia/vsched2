@@ -1,6 +1,6 @@
 <mxfile host="65bd71144e">
     <diagram id="MIybZwRGb7yIWU5H2w-0" name="第 1 页">
-        <mxGraphModel dx="832" dy="1964" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="827" pageHeight="1169" math="0" shadow="0">
+        <mxGraphModel dx="832" dy="1577" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="827" pageHeight="1169" math="0" shadow="0">
             <root>
                 <mxCell id="0"/>
                 <mxCell id="1" parent="0"/>
@@ -104,7 +104,7 @@
                 <mxCell id="gwaZzB6Let1PQVTBzila-5" edge="1" parent="1" source="gwaZzB6Let1PQVTBzila-2" style="edgeStyle=none;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="gwaZzB6Let1PQVTBzila-3">
                     <mxGeometry relative="1" as="geometry"/>
                 </mxCell>
-                <mxCell id="gwaZzB6Let1PQVTBzila-2" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="将接收队列的任务&lt;div&gt;迁移到就绪队列&lt;/div&gt;" vertex="1">
+                <mxCell id="gwaZzB6Let1PQVTBzila-2" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="将接收队列的任务&lt;div&gt;迁移到就绪队列&lt;span style=&quot;color: rgb(63, 63, 63); background-color: transparent;&quot;&gt;，&lt;/span&gt;&lt;/div&gt;&lt;div&gt;&lt;span style=&quot;color: rgb(63, 63, 63); background-color: transparent;&quot;&gt;并将数据写入TCB&lt;/span&gt;&lt;/div&gt;" vertex="1">
                     <mxGeometry height="40" width="120" x="200" as="geometry"/>
                 </mxCell>
                 <mxCell id="gwaZzB6Let1PQVTBzila-4" edge="1" parent="1" source="gwaZzB6Let1PQVTBzila-3" style="edgeStyle=none;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="BvXoADBSuLdxIW1oLsRV-4">

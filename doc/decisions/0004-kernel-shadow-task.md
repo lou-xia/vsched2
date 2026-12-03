@@ -21,7 +21,7 @@ D-001 当时否决了“创建内核影子任务”，理由是用户/内核任�
 
 - 被中断的用户态任务不再由内核直接在该任务的 TCB 中保存中断上下文；改为创建一个**内核影子任务**保存上下文。
 - 影子任务位于内核调度器；保存期间其地址空间/pid 赋值为被中断用户任务所在进程。
-- 影子任务是特殊内核任务：恢复用户上下文时使用 `krun_utask`，不使用普通 `run_task`；恢复前把 `CURRENT_TASK` 恢复为对应的用户态任务。
+- 影子任务是特殊内核任务：恢复用户上下文时使用 `run_shadow_task`，不使用普通 `run_task`；恢复前把 `CURRENT_TASK` 恢复为对应的用户态任务。
 - 除恢复方式外，影子任务按普通内核任务管理。
 - K 的 `TaskState` 表示中断处理状态：K 产生时为 `Blocked`，handler 完成后为 `Ready`，运行 K 恢复 U 时为 `Running`（表示没有 K）。
 - `trap_handler` 完成后直接恢复 K（Q-049），采用 per-CPU K 停放；详细流程见新版 kschedule 图。
@@ -53,3 +53,7 @@ D-001 当时否决了“创建内核影子任务”，理由是用户/内核任�
 - [design/kernel-shadow-task.md](../design/kernel-shadow-task.md)：影子任务模型、路径和未决项。
 - [design/reentrancy.md](../design/reentrancy.md)：可重入总览。
 - [design/user-interrupt-context.md](../design/user-interrupt-context.md)：D-001 下的过渡设计。
+
+## 修订记录
+
+- 2026-12-03：`krun_utask` 重命名为 `run_shadow_task`；决策内容不变，仅更新符号名。

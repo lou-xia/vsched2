@@ -1,6 +1,6 @@
 <mxfile host="65bd71144e" scale="2" border="10">
     <diagram id="eBOqfouE84kt4bevzLS8" name="第 1 页">
-        <mxGraphModel dx="761" dy="373" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="827" pageHeight="1169" math="0" shadow="0">
+        <mxGraphModel dx="916" dy="944" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="827" pageHeight="1169" math="0" shadow="0">
             <root>
                 <mxCell id="0"/>
                 <mxCell id="1" parent="0"/>
@@ -31,10 +31,10 @@
                 <mxCell id="22n2Kkam-R7nR17UxTpv-47" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" value="CURRENT_TASK=&lt;div&gt;当前核心影子任务&lt;/div&gt;" vertex="1">
                     <mxGeometry height="40" width="120" x="960" y="1120" as="geometry"/>
                 </mxCell>
-                <mxCell id="22n2Kkam-R7nR17UxTpv-86" edge="1" parent="1" source="22n2Kkam-R7nR17UxTpv-50" style="edgeStyle=none;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fillColor=#f8cecc;strokeColor=#b85450;" target="22n2Kkam-R7nR17UxTpv-70">
+                <mxCell id="22n2Kkam-R7nR17UxTpv-86" edge="1" parent="1" source="22n2Kkam-R7nR17UxTpv-50" style="edgeStyle=none;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fillColor=#f8cecc;strokeColor=#b85450;" target="LGFab-ZG7VtmW9jyQNZ0-1">
                     <mxGeometry relative="1" as="geometry"/>
                 </mxCell>
-                <mxCell id="22n2Kkam-R7nR17UxTpv-50" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" value="IN_KERNEL=true" vertex="1">
+                <mxCell id="22n2Kkam-R7nR17UxTpv-50" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" value="影子任务pid=当前pid" vertex="1">
                     <mxGeometry height="40" width="120" x="960" y="1200" as="geometry"/>
                 </mxCell>
                 <mxCell id="22n2Kkam-R7nR17UxTpv-60" edge="1" parent="1" source="22n2Kkam-R7nR17UxTpv-52" style="edgeStyle=none;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="22n2Kkam-R7nR17UxTpv-46">
@@ -79,8 +79,8 @@
                 <mxCell id="22n2Kkam-R7nR17UxTpv-72" edge="1" parent="1" source="22n2Kkam-R7nR17UxTpv-69" style="edgeStyle=orthogonalEdgeStyle;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="22n2Kkam-R7nR17UxTpv-70">
                     <mxGeometry relative="1" x="-0.0002" as="geometry">
                         <Array as="points">
-                            <mxPoint x="860" y="1260"/>
-                            <mxPoint x="1020" y="1260"/>
+                            <mxPoint x="860" y="1360"/>
+                            <mxPoint x="1020" y="1360"/>
                         </Array>
                     </mxGeometry>
                 </mxCell>
@@ -88,8 +88,8 @@
                     <mxGeometry relative="1" x="0.1579" as="geometry">
                         <Array as="points">
                             <mxPoint x="760" y="1160"/>
-                            <mxPoint x="760" y="1300"/>
-                            <mxPoint x="860" y="1300"/>
+                            <mxPoint x="760" y="1380"/>
+                            <mxPoint x="860" y="1380"/>
                         </Array>
                     </mxGeometry>
                 </mxCell>
@@ -128,6 +128,12 @@
                 </mxCell>
                 <mxCell id="22n2Kkam-R7nR17UxTpv-87" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;rounded=0;fontColor=#000000;" value="&amp;nbsp; &amp;nbsp; &amp;nbsp; &amp;nbsp;用户态任务被trap后（无论是中断、异常还是系统调用），对应的影子任务都直接设置为阻塞态（也就是需要等trap_handler处理完成后才能继续运行）；而内核态任务被中断后设置为就绪态，异常则设置为阻塞态，使得trap_handler处理完成前，被中断的内核任务可能在其它核心上运行。&lt;div&gt;&lt;br&gt;&lt;/div&gt;&lt;div&gt;&amp;nbsp; &amp;nbsp; &amp;nbsp; &amp;nbsp;这是有意的设计，因为内核态被中断的任务可以在其它核心上运行，而用户态任务则不行。同时，这样可以使用影子任务的状态进行调度判断，即为doc/design/kernel-shadow-task.md#q-049-的候选per-cpu-k-停放中提到的判断K是否处理完成。&lt;/div&gt;" vertex="1">
                     <mxGeometry height="250" width="199" x="1241" y="920" as="geometry"/>
+                </mxCell>
+                <mxCell id="LGFab-ZG7VtmW9jyQNZ0-2" edge="1" parent="1" source="LGFab-ZG7VtmW9jyQNZ0-1" style="edgeStyle=none;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fillColor=#f8cecc;strokeColor=#b85450;" target="22n2Kkam-R7nR17UxTpv-70">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="LGFab-ZG7VtmW9jyQNZ0-1" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" value="IN_KERNEL=true" vertex="1">
+                    <mxGeometry height="40" width="120" x="960" y="1280" as="geometry"/>
                 </mxCell>
             </root>
         </mxGraphModel>

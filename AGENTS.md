@@ -49,6 +49,7 @@ vsched2 是 Rust `no_std` 的可移植任务调度模块：通过 vDSO 在内核
 - 构建：`cd ../vdso_builder && CPU_NUM=4 cargo run`，详见 [编译命令](doc/编译命令.md)。
 - 仓库内没有自动测试；改动后至少说明验证方式（编译、场景走查、外部测例）。
 - 提交前检查链接、锚点、裸 TODO、`verified_at`。
+  - 链接/锚点检查：`python3 scripts/check-doc-links.py`。
 
 ## 待建文档
 

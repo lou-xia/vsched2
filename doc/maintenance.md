@@ -2,6 +2,8 @@
 
 > 本文件按场景组织：每个场景给出触发条件、要检查/更新的文档、完成标准。类型格式见 [conventions.md](conventions.md)；地图与生命周期见 [README.md](README.md)。
 
+> 文档链接/锚点检查：运行 `python3 scripts/check-doc-links.py`；输出 0 problem(s) 才通过。
+
 ## 场景索引
 
 | 场景 | 何时用 | 主要更新 |

@@ -9,5 +9,5 @@
 | [scheduling-loop/design.md](scheduling-loop/design.md) | draft | 调度循环目标路径；文字路径表仍待从 D-001 重写为 D-004/Q-049，最新图见 [图索引](scheduling-loop/README.md) |
 | [cross-process-wake.md](cross-process-wake.md) | draft | 跨进程唤醒的问题、VVAR 接收队列方案和未决项；选型见 [D-005](../decisions/0005-receive-queue-priority-and-tcb-data.md) |
 | [communication.md](communication.md) | draft | 事件源 → 接收队列的新旧通信方案、接入位置和接收队列汇聚；选型见 [D-003](../decisions/0003-receive-queue-communication.md) |
-| [reentrancy.md](reentrancy.md) | draft | 调度模块可重入总览：两个子问题、共同不变量和设计入口；Q-050 仍 open |
+| [reentrancy.md](reentrancy.md) | draft | 调度模块可重入总览：两个解决方向、共同不变量和设计入口；Q-050 仍 open |
 | [kernel-shadow-task.md](kernel-shadow-task.md) | draft | 内核影子任务：K 的 TaskState、per-CPU 所有权、直接恢复；决策见 [D-004](../decisions/0004-kernel-shadow-task.md)（accepted） |

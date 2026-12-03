@@ -48,7 +48,7 @@ applies_to:
 
 ### 1.1 整理并修正新图
 
-已完成，见[scheduling-loop.md](../../design/scheduling-loop.md)。
+已完成，见[design.md](../../design/scheduling-loop/design.md)。
 
 ### 1.2 图 → 代码映射
 
@@ -117,7 +117,7 @@ applies_to:
 
 问题、模型、当前方案和已有问题见 [design/cross-process-wake.md](../../design/cross-process-wake.md)；方案选型理由见该设计文档里的 D-005 链接。
 
-当前方案摘要：每个进程在 VVAR 中设置任务接收队列；消息数据随接收队列传递，接收方搬运时经 Task 接口写入 TCB；接收队列自身参与优先级，任务搬入就绪队列时优先级重置为最低；内核同时计入接收队列和就绪队列优先级。
+当前方案摘要：每个进程在 VVAR 中设置任务接收队列；消息数据随接收队列传递，接收方搬运时经 Task 接口写入 TCB；接收队列自身参与优先级，任务全部搬入就绪队列时接收队列优先级重置为最低；内核同时计入接收队列和就绪队列优先级。
 
 未决：接收队列容量/生命周期/安全、TCB 数据接口与所有权、优先级更新协议、无在线任务搬运与抢占；Q-041/Q-042/Q-044 已关闭。
 
@@ -209,9 +209,9 @@ applies_to:
 - [用户态任务中断上下文](../../design/user-interrupt-context.md)
 - [跨进程唤醒设计](../../design/cross-process-wake.md)
 - [通信队列设计](../../design/communication.md)
-- [调度循环与路径](../../design/scheduling-loop.md)
+- [调度循环与路径](../../design/scheduling-loop/design.md)
 - [D-001：中断任务归属](../../decisions/0001-user-task-interrupt-ownership.md)
-- [调度循环设计图索引](../../draft/重构后设计图/README.md)（最新目标设计图）
+- [调度循环设计图索引](../../design/scheduling-loop/README.md)（最新目标设计图）
 - [任务切换模型（0003版）](任务切换模型（0003版）.drawio)（历史对照）
 - [旧版任务切换模型（对照）](../../draft/新版设计/任务切换模型（新版调度算法）.png)
 - [共享调度器模块设计文档](../../draft/新版设计/共享调度器模块设计文档.md)

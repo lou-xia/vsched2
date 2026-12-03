@@ -4,7 +4,7 @@ status: draft
 
 # 架构总览
 
-> 调度模块架构总览。本文描述目标架构，不是当前代码现状；最新调度循环图见 [设计图索引](../draft/重构后设计图/README.md)。D-004 已接受，但设计文档和代码仍在同步中。
+> 调度模块架构总览。本文描述目标架构，不是当前代码现状；最新调度循环图见 [设计图索引](scheduling-loop/README.md)。D-004 已接受，但设计文档和代码仍在同步中。
 
 ## 问题/目标/非目标
 
@@ -32,6 +32,8 @@ status: draft
 
 ![调度器结构图](../draft/重构后设计图/项目结构图/调度器项目结构图.png)
 
+![跨特权级复用结构图](../draft/重构后设计图/项目结构图/调度器跨特权级复用结构图.png)
+
 - **同一份调度代码**通过 vDSO 映射到内核态和用户态；
 - **数据**按特权级、进程/地址空间和 CPU 分开；
 - **OS** 提供任务、栈、地址空间、trap 信息等适配；
@@ -48,9 +50,9 @@ status: draft
 
 ## 执行模型
 
-![全局简化流程图](../draft/重构后设计图/调度循环流程图/任务切换模型-全局简化图（0003新版）.png)
+![全局简化流程图](scheduling-loop/任务切换模型-全局简化图（0003新版）.png)
 
-![图例](../draft/重构后设计图/调度循环流程图/任务切换模型-图例（0003新版）.png)
+![图例](scheduling-loop/任务切换模型-图例（0003新版）.png)
 
 高层路径：
 
@@ -79,7 +81,7 @@ status: draft
 
 - 通信使用接收队列/阻塞唤醒接口，不直接操作任务 TCB 或就绪队列。
 - 接收队列承载任务指针和对应的消息；消息数据随接收队列传递，接收方搬运任务时通过 `Task` 接口写入 TCB。
-- 接收队列有自身优先级，参与进程/全局最高优先级；任务搬入就绪队列时接收队列优先级重置为最低。
+- 接收队列有自身优先级，参与进程/全局最高优先级；任务全部搬入就绪队列时接收队列优先级重置为最低。
 - 调度器只消费就绪队列，不查询事件源。
 
 详见 [communication.md](communication.md)、[cross-process-wake.md](cross-process-wake.md)。
@@ -127,24 +129,25 @@ status: draft
 - D-004 已接受，D-001 已 superseded；用户任务使用影子任务。
 - Q-049 已选择直接恢复 per-CPU K；Q-051/Q-052 不实现内核影子任务/内核态可重入。
 - Q-053/Q-054 本次暂不实现；Q-050 仍 open。
-- `design/scheduling-loop.md` 的文字路径表仍待从 D-001 重写为 D-004/Q-049；最新图见 [设计图索引](../draft/重构后设计图/README.md)。
+- `design/scheduling-loop/design.md` 的文字路径表仍待从 D-001 重写为 D-004/Q-049；最新图见 [设计图索引](scheduling-loop/README.md)。
 - 代码现状见 `reference/`（待建）；不要把本文当现状。
 
 ## 阅读路径
 
-- **新读者**：本文 → [GLOSSARY.md](../../GLOSSARY.md) → [scheduling-loop.md](scheduling-loop.md)；
+- **新读者**：本文 → [GLOSSARY.md](../../GLOSSARY.md) → [scheduling-loop/design.md](scheduling-loop/design.md)；
 - **OS 适配者**：本文“系统上下文/模块边界” → `design/os-boundary.md`（待建）→ `src/interface.rs`；
-- **调度开发者**：本文“调度层次/执行模型” → [scheduling-loop.md](scheduling-loop.md) → [reentrancy.md](reentrancy.md)；
+- **调度开发者**：本文“调度层次/执行模型” → [scheduling-loop/design.md](scheduling-loop/design.md) → [reentrancy.md](reentrancy.md)；
 - **通信开发者**：本文“通信边界” → [communication.md](communication.md) → [cross-process-wake.md](cross-process-wake.md)；
 - **评审者**：本文“关键不变量/限制” → [decisions/](../decisions/README.md) → [questions.md](../questions.md)。
 
 ## 相关文档
 
-- [调度循环与路径](scheduling-loop.md)
+- [调度循环与路径](scheduling-loop/design.md)
 - [通信队列](communication.md)
 - [跨进程唤醒](cross-process-wake.md)
 - [内核影子任务](kernel-shadow-task.md)
 - [可重入总览](reentrancy.md)
-- [设计图索引](../draft/重构后设计图/README.md)
+- [设计图索引](scheduling-loop/README.md)
+- [项目结构图索引](../draft/重构后设计图/项目结构图/README.md)
 - [问题台账](../questions.md)
 - [决策索引](../decisions/README.md)

@@ -81,7 +81,7 @@
 | [共享调度器模块设计文档](draft/新版设计/共享调度器模块设计文档.md) | design | 任务模型、事件源、调度路径、可重入方向 | draft | 拆到 `design/*` |
 | [共享调度器模块代码实现设计](draft/新版设计/共享调度器模块代码实现设计.md) | design | 模块职责、接口、数据结构、上下文保存约定 | draft | 接口→`reference/interfaces.md`；结构→`reference/module-map.md`；设计→`design/*` |
 | [数据结构修改](draft/新版设计/数据结构修改.md) | design 素材 | TCB、Trap、状态字段的修改提案 | draft | 转成接口变更表或 design 的差异表，不单独保留 |
-| [重构后设计图/](draft/重构后设计图/) | design 素材 | 0003 新版调度循环图索引：全局图 + 各函数图 | draft | 同步到 `design/scheduling-loop.md` 后归档旧图 |
+| [重构后设计图/](draft/重构后设计图/) | design 素材 | 项目结构图；调度循环图已移至 [design/scheduling-loop/](design/scheduling-loop/) | draft | 项目结构图后续迁入 `design/` |
 | [调度器可重入设计文档](draft/可重入分析/调度器可重入设计文档.md) | analysis | 可重入问题、共享数据、时点分析 | draft | 目标→`design/reentrancy.md` + `design/kernel-shadow-task.md`；分析→`analysis/reentrancy/` |
 | [二维分析.xlsx](draft/可重入分析/二维分析.xlsx) | analysis 素材 | 时间 × 空间矩阵 | draft | 结论抽到 `analysis/reentrancy/matrix.md`；xlsx 作附件 |
 | [0.开题版设计/](archive/0.开题版设计/) | archive | 开题阶段思路：Rel4 异步 IPC、协程阻塞唤醒、io_uring 与协程整合 | archive | 只读；结论提炼到 `design/` 或 `decisions/` |
@@ -115,7 +115,7 @@ vsched2/
     │   ├── task-model.md         # 任务/线程/协程/任务树/上下文类型
     │   ├── os-boundary.md        # OS 与调度模块各自负责什么
     │   ├── scheduler.md          # 事件源/优先级/perCPU/共享
-    │   ├── scheduling-loop.md    # existing：调度循环路径（Step 1）
+    │   ├── scheduling-loop/       # existing：调度循环设计（design.md + 图）
     │   ├── blocking.md           # 阻塞队列/Waker/丢失唤醒
     │   ├── reentrancy.md         # existing：可重入总览
     │   └── kernel-shadow-task.md # existing：内核影子任务
@@ -166,7 +166,7 @@ vsched2/
 | 目标 | 路径 |
 |---|---|
 | 5 分钟了解 | 根 `README.md` → `doc/README.md` → `design/README.md` |
-| 接手实现 | `design/scheduling-loop.md` → `reference/interfaces.md` → `reference/concurrency.md` → `plans/0003-scheduler-refactor/README.md` |
+| 接手实现 | `design/scheduling-loop/design.md` → `reference/interfaces.md` → `reference/concurrency.md` → `plans/0003-scheduler-refactor/README.md` |
 | 审查正确性 | `reference/state-machine.md` → `reference/concurrency.md` → `questions.md` |
 | 写文档 | `conventions.md` |
 | 维护文档 | `maintenance.md` |
@@ -179,8 +179,8 @@ vsched2/
 | `src/interface.rs` | `reference/interfaces.md`、`design/os-boundary.md` |
 | `src/current.rs` | `reference/shared-data.md` |
 | `src/schedule/**` | `reference/module-map.md`、`reference/state-machine.md`、`reference/concurrency.md`、`design/scheduler.md` |
-| `src/main_loop.rs` | `design/scheduling-loop.md`、`reference/interfaces.md` |
-| `src/stack/**` | `reference/module-map.md`、`reference/concurrency.md`、`design/scheduling-loop.md` |
+| `src/main_loop.rs` | `design/scheduling-loop/design.md`、`reference/interfaces.md` |
+| `src/stack/**` | `reference/module-map.md`、`reference/concurrency.md`、`design/scheduling-loop/design.md` |
 | `src/block_and_wake/**` | `design/blocking.md`、`reference/concurrency.md` |
 | `src/arch/**` | `reference/module-map.md`、`reference/build-and-test.md` |
 | `src/api.rs` | `reference/interfaces.md` |

@@ -6,7 +6,7 @@
 |---|---|---|
 | [overview.md](overview.md) | draft | Layer 2 架构总览：问题、系统上下文、核心模型、执行/调度层次、通信边界、模块边界和不变量 |
 | [user-interrupt-context.md](user-interrupt-context.md) | superseded | 历史过渡稿；已被 D-004 / `kernel-shadow-task.md` 取代 |
-| [scheduling-loop.md](scheduling-loop.md) | draft | 调度循环目标路径；文字路径表仍待从 D-001 重写为 D-004/Q-049，最新图见 [图索引](../draft/重构后设计图/README.md) |
+| [scheduling-loop/design.md](scheduling-loop/design.md) | draft | 调度循环目标路径；文字路径表仍待从 D-001 重写为 D-004/Q-049，最新图见 [图索引](scheduling-loop/README.md) |
 | [cross-process-wake.md](cross-process-wake.md) | draft | 跨进程唤醒的问题、VVAR 接收队列方案和未决项；选型见 [D-005](../decisions/0005-receive-queue-priority-and-tcb-data.md) |
 | [communication.md](communication.md) | draft | 事件源 → 接收队列的新旧通信方案、接入位置和接收队列汇聚；选型见 [D-003](../decisions/0003-receive-queue-communication.md) |
 | [reentrancy.md](reentrancy.md) | draft | 调度模块可重入总览：两个子问题、共同不变量和设计入口；Q-050 仍 open |

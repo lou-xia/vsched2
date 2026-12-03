@@ -298,7 +298,7 @@ supersedes: []
 | `Q-001` | 未决问题 | `questions.md`（详细分析在主题文档，台账只放一行 + `详见` 链接） |
 | `D-001` | 决定/ADR | `decisions/` |
 | `I-001` | 不变量 | `concurrency.md` 或 design 的“规则与不变量” |
-| `PATH-01` | 调度路径 | `design/scheduling-loop.md` |
+| `PATH-01` | 调度路径 | `design/scheduling-loop/design.md` |
 
 规则：只增不改号；关闭后保留；提交信息和代码注释可以引用；不要给每个标题编号。
 

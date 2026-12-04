@@ -30,7 +30,7 @@ applies_to:
 
 - 设计：[kernel-shadow-task.md](kernel-shadow-task.md)
 - 决策：[D-004](../decisions/0004-kernel-shadow-task.md)（accepted）
-- 作用：把中断上下文从用户任务 TCB 移到内核影子任务，避免内核直接操作用户任务。解决的问题详见[kernel-shadow-task.md#问题](kernel-shadow-task.md#问题)
+- 作用：把中断上下文从用户任务 TCB 移到内核影子任务，避免内核直接操作用户任务。解决的问题详见 [kernel-shadow-task.md#问题/目标/非目标](kernel-shadow-task.md#问题目标非目标)
 - 关键未决：Q-050（per-CPU 迁移/调度循环外访问）；Q-049/Q-007/Q-018/Q-048 已关闭。
 
 ### 2. 调度器数据结构无锁化

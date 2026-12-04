@@ -43,6 +43,7 @@ vsched2 是 Rust `no_std` 的可移植任务调度模块：通过 vDSO 在内核
 - plan 完成的标准是活文档已更新、测试通过、Q 已关闭，不是代码合入。
 - 文档用中文正文、代码原名（含拼写，如 `hightest_priority`）；不抄大段代码，给 `src/...:line`。
 - 链接用仓库相对路径；标题锚点用 slug；不要写 `../26.x` 或外部“必读”链接。
+- 修改 `.drawio` 时，同一 commit 更新同名 `.png`；`export-drawio.py` 的 mtime 跳过只用于本地预览，不作为提交门禁。
 
 ## 验证
 
@@ -50,6 +51,8 @@ vsched2 是 Rust `no_std` 的可移植任务调度模块：通过 vDSO 在内核
 - 仓库内没有自动测试；改动后至少说明验证方式（编译、场景走查、外部测例）。
 - 提交前检查链接、锚点、裸 TODO、`verified_at`。
   - 链接/锚点检查：`python3 scripts/check-doc-links.py`。
+  - drawio 图导出：`python3 scripts/export-drawio.py`；`--dry-run` 预览，`--force` 强制全部导出。需要 Draw.io Desktop CLI，无显示环境还需 `xvfb-run`。
+  - drawio PNG 同步：`python3 scripts/check-drawio-png.py`（检查 staged 的 `.drawio` 是否有同名 `.png` 变更）。
 
 ## 待建文档
 

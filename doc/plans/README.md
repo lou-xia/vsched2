@@ -4,6 +4,6 @@
 
 | 计划 | 状态 | 当前切片 | 阻塞 Q |
 |---|---|---|---|
-| [0003-scheduler-refactor](0003-scheduler-refactor/README.md) | draft | 步骤 0：IRQ 接口前置 | Q-055（已关闭） |
+| [0003-scheduler-refactor](0003-scheduler-refactor/README.md) | draft | 计划制定阶段 A：设计收束 | — |
 
 当前只有 0003；后续计划按 `0004-...` 递增。已完成的计划进 `archive/`，不在这里保留。

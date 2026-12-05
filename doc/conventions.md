@@ -214,6 +214,7 @@
 - plan 是 diff，不是 snapshot；不重复 design/reference 的完整内容。
 - 单一事实源：plan 写摘要 + 链接，不复制完整论证。
 - 小改动例外：改动小、可逆、无接口/架构影响时，背景/方案/取舍可内联在 plan，不单独建 design/decision/analysis；有接口/架构变化、难回退或真正的替代方案时，才拆出去。
+- 建议：大型重构在目标未定前，先走“设计收束 → 新设计与旧实现的差异分析 → 实施切片”；这是建议，不强制。小改动可以直接写 plan。
 - 完成标准不是代码合入，而是活文档已更新（见 [maintenance.md](maintenance.md#5-完成放弃-plan)）。
 
 **相关场景**：[开始一次代码改动](maintenance.md#1-开始一次代码改动)、[完成/放弃 plan](maintenance.md#5-完成放弃-plan)。

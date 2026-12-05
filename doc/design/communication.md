@@ -158,4 +158,4 @@ applies_to:
 
 ## 现状（非规范）
 
-当前代码仍是事件源方案；本设计只是 Step 2 的目标。执行安排见 [0003 计划](../plans/0003-scheduler-refactor/README.md)，选型见 [D-003](../decisions/0003-receive-queue-communication.md)。
+当前代码仍是事件源方案；本设计是阶段 A4 的目标。执行安排见 [0003 计划](../plans/0003-scheduler-refactor/README.md)，选型见 [D-003](../decisions/0003-receive-queue-communication.md)。

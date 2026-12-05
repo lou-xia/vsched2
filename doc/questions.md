@@ -8,7 +8,7 @@
 - `leaning`：有倾向，未拍板。
 - `decided`：已决定；`详见` 指向 decision/design。
 - `dropped`：考虑过并放弃；保留，记录负结论。
-- 当前切片（暂定）：步骤 1——调度循环修改，以修正后的“任务切换模型（新版调度算法）”图为准。
+- 当前阶段：计划制定阶段 A（设计收束）；没有可执行实施切片。
 - 优先级：`P0` 不解决就无法写当前切片的 design/plan；`P1` 当前切片可绕过、但下一片前必须解决；`P2` 重构完成前；`P3` 清理/以后。
 - 排序：`## Open`（open/leaning）按主题分节，每个主题内先 `P0 → P3`、同优先级按 `Q-ID` 升序；`## Closed`（decided/dropped）是单表，不按主题分节，整表先 `P0 → P3`、再按 `Q-ID` 升序。
 - P0 速查：暂无。
@@ -37,7 +37,7 @@
 
 | ID | 优先级 | 问题 | 类型 | 影响 | 现状/倾向 | 阻塞谁 | 详见 | 状态 |
 |---|---|---|---|---|---|---|---|---|
-| Q-016 | P1 | 如何最终解决调度模块与线程共享同一个栈的同步问题（`take_current_stack` 临时设计）？线程主动让出后以非空栈进入调度模块时，同一栈可能被调度模块和其它核心上恢复的线程同时使用。 | 实现 | 栈/调度循环 | 临时设计；Step 3 可能重排栈保存顺序 | 栈 | [api.rs:409](../src/api.rs#L409)、[设计·调度循环](design/scheduling-loop/design.md) | open |
+| Q-016 | P1 | 如何最终解决调度模块与线程共享同一个栈的同步问题（`take_current_stack` 临时设计）？线程主动让出后以非空栈进入调度模块时，同一栈可能被调度模块和其它核心上恢复的线程同时使用。 | 实现 | 栈/调度循环 | 临时设计；阶段 A5/C 可能重排栈保存顺序 | 栈 | [api.rs:409](../src/api.rs#L409)、[设计·调度循环](design/scheduling-loop/design.md) | open |
 | Q-035 | P2 | `Context::into_user` 的用户栈分配/回收是否进入 `Context` trait？ | 接口 | 用户栈 | 在内核分配用户栈会增加“内核访问用户数据”情景，不利于可重入；`into_user(ustack)` 接收栈顶，无回收接口 | 栈 | [代码实现设计·任务切换](<draft/新版设计/共享调度器模块代码实现设计.md#任务切换模块>)、[interface.rs:112](../src/interface.rs#L112) | open |
 
 ### trap
@@ -50,7 +50,7 @@
 
 | ID | 优先级 | 问题 | 类型 | 影响 | 现状/倾向 | 阻塞谁 | 详见 | 状态 |
 |---|---|---|---|---|---|---|---|---|
-| Q-038 | P1 | VVAR 中进程优先级如何收敛为仅最高优先级？进程选择如何统一到内核？ | 设计 | 优先级/共享数据 | 方向已定：仅共享最高优先级、内核选择进程；细节待 Step 1.1 | 调度器 | [0003 Step 1](plans/0003-scheduler-refactor/README.md#步骤-1调度循环修改)、[process_info.rs:32](../src/schedule/process_info.rs#L32) | leaning |
+| Q-038 | P1 | VVAR 中进程优先级如何收敛为仅最高优先级？进程选择如何统一到内核？ | 设计 | 优先级/共享数据 | 方向已定：仅共享最高优先级、内核选择进程；细节待 A3 | 调度器 | [0003 A2](plans/0003-scheduler-refactor/README.md#a2调度循环设计重写)、[process_info.rs:32](../src/schedule/process_info.rs#L32) | leaning |
 | Q-019 | P3 | `KERNEL_SCHEDULER` / `KERNEL_STACKS` 是否还需要放在 VVAR？能否直接用 `USER_SCHEDULER` / `STACK_HANDLER`？ | 实现 | 共享数据/初始化 | 计划改为私有数据 | Phase 2 | [可重入·共享数据](<draft/可重入分析/调度器可重入设计文档.md#空间维度共享数据列表>) | leaning |
 | Q-028 | P3 | `user_init` 中“用户态不需要初始化 `CURRENT_TASK`/`IN_KERNEL`/`STACK_HANDLER`/`CURRENT_VSPACE`”是否成立？ | 实现 | 初始化 | 存疑 | 初始化 | [api.rs:267](../src/api.rs#L267) | open |
 | Q-047 | P3 | 删除事件源后，是否可简化进程的初始化过程，合并`process_init`和`user_init`？ | 实现 | 初始化 | 存疑 | 初始化 | [api.rs:153](../src/api.rs#L153)、[api.rs:258](../src/api.rs#L258) | open |
@@ -70,21 +70,21 @@
 | Q-005 | P0 | 任务进入/离开事件源、就绪队列、阻塞队列的时机？入队/出队与状态修改的先后？ | 设计 | 队列/状态 | 已在最新流程图中确认 | — | [调度循环设计图索引](design/scheduling-loop/README.md)、[设计·调度循环](design/scheduling-loop/design.md) | decided |
 | Q-006 | P0 | 调度模块的加锁/释放锁时机、锁序，以及开关中断的时机/范围？哪些锁允许在用户态持有？ | 并发 | 锁/IRQ/可重入 | 以最新流程图为 timing：协程开关中断在调度循环内，线程在调度循环外的任务操作接口；调度器内现有锁均允许用户态持有 | — | [调度循环设计图索引](design/scheduling-loop/README.md)、[<方案2流程图>](<archive/2.清晰调度器边界修改/任务及其状态变化流程图（新版，方案2）.drawio>) | decided |
 | Q-007 | P0 | 内核恢复无法在用户态恢复的任务（中断上下文）的路径？状态更新与任务所有权如何保证？ | 设计 | 中断上下文/所有权 | 使用影子任务；路径由新版图确定；K 的 TaskState 按 Blocked→Ready→Running 维护；所有权在内核态 per-CPU 全局变量 | — | [设计·内核影子任务](design/kernel-shadow-task.md)、[D-004](decisions/0004-kernel-shadow-task.md)、[kschedule 图](<design/scheduling-loop/任务切换模型-kschedule（0003新版）.drawio>) | decided |
-| Q-029 | P0 | `trap_handler` 是否与调度代码合并？ | 设计 | trap/调度循环 | 不合并；handler 独立，简单 trap 内联，复杂才建任务 | — | [0003 Step 2](plans/0003-scheduler-refactor/README.md) | decided |
-| Q-030 | P0 | `TrapInfo` 在 trap 入口还是 `trap_handler` 中入队？ | 设计 | trap 队列/职责 | 在 trap 入口入队 | — | [0003 Step 2](plans/0003-scheduler-refactor/README.md) | decided |
+| Q-029 | P0 | `trap_handler` 是否与调度代码合并？ | 设计 | trap/调度循环 | 不合并；handler 独立，简单 trap 内联，复杂才建任务 | — | [0003 计划](plans/0003-scheduler-refactor/README.md) | decided |
+| Q-030 | P0 | `TrapInfo` 在 trap 入口还是 `trap_handler` 中入队？ | 设计 | trap 队列/职责 | 在 trap 入口入队 | — | [0003 计划](plans/0003-scheduler-refactor/README.md) | decided |
 | Q-001 | P1 | `TaskState::Blocking` 能否删除？删除后如何避免“已入阻塞队列但未保存上下文”的竞态？ | 设计 | 状态机/接口 | 已在“清晰调度器边界修改”中删除 Blocking；代码残留由额外步骤清理 | — | [方案2流程图](<archive/2.清晰调度器边界修改/任务及其状态变化流程图（新版，方案2）.drawio>) | decided |
 | Q-008 | P1 | 可重入判定标准的 P3/P4 是什么？ | 设计 | 可重入评审 | P3/P4 没有内容，删除 | — | [可重入·判定标准](<draft/可重入分析/调度器可重入设计文档.md#状态一致判定标准>) | dropped |
 | Q-009 | P1 | 上下文栈的结构、同步、容量、恢复顺序？恢复时的拷贝能否优化掉？ | 设计 | 上下文栈/可重入 | 使用影子任务后不再需要上下文栈 | — | [设计·内核影子任务](design/kernel-shadow-task.md) | dropped |
 | Q-010 | P1 | 任务状态是否作为上下文的一部分，随嵌套现场保存/恢复？ | 设计 | 状态覆盖 | 使用影子任务后不再需要嵌套现场 | — | [设计·内核影子任务](design/kernel-shadow-task.md) | dropped |
 | Q-011 | P1 | 如何防止重复入队/重复唤醒？上一任务入队、`CURRENT_TASK` 更新、下一任务领取、上下文恢复的交接协议是什么？ | 并发 | 队列/交接 | 影子任务设计已分析，可防止；任务一旦入队，执行不再被中断阻止 | — | [设计·内核影子任务](design/kernel-shadow-task.md) | decided |
 | Q-012 | P1 | 用户态持锁被中断、内核取同一把锁的死锁如何消除？哪些锁必须移出跨特权级路径？ | 并发 | 锁/死锁 | 影子任务设计下已消除这类锁 | — | [设计·内核影子任务](design/kernel-shadow-task.md) | dropped |
-| Q-013 | P1 | `CURRENT_VSPACE` 在用户调度器提前设置、内核看到错误地址空间，如何修？ | 并发 | 地址空间 | 新调度循环中 `CURRENT_VSPACE` 只由内核修改；用户调度器不再提前设置 | — | [0003 Step 1](plans/0003-scheduler-refactor/README.md#步骤-1调度循环修改)、[设计·调度循环](design/scheduling-loop/design.md) | decided |
+| Q-013 | P1 | `CURRENT_VSPACE` 在用户调度器提前设置、内核看到错误地址空间，如何修？ | 并发 | 地址空间 | 新调度循环中 `CURRENT_VSPACE` 只由内核修改；用户调度器不再提前设置 | — | [0003 A2](plans/0003-scheduler-refactor/README.md#a2调度循环设计重写)、[设计·调度循环](design/scheduling-loop/design.md) | decided |
 | Q-014 | P1 | 是否保留“内核直接运行用户任务”路径？ | 设计 | 锁重入/切换开销 | 不保留 | — | [设计·内核影子任务](design/kernel-shadow-task.md) | dropped |
 | Q-015 | P1 | 栈的保留与回收时机？仍被当前执行流/挂起现场引用的栈如何防止提前复用？ | 设计 | 栈生命周期 | 空闲栈池设计为 per-CPU，防止提前复用 | — | [任务切换模型](plans/0003-scheduler-refactor/任务切换模型（0003版）.drawio) | decided |
 | Q-018 | P1 | 实现可重入后，`SCHEDULER_WAIT_CONTEXT` 是否可删除/优化？ | 设计 | 等待上下文 | 不使用 `SCHEDULER_WAIT_CONTEXT`；内核调度器内部仍关中断；核心闲时等待改由 idle 任务实现 | — | [设计·可重入](design/reentrancy.md)、[设计·内核影子任务](design/kernel-shadow-task.md) | decided |
 | Q-027 | P1 | `main_loop` 中栈切换是否影响函数返回？如何验证？ | 实现 | 栈/切换 | 已通过过去的执行验证，不影响 | — | [main_loop.rs:641](../src/main_loop.rs#L641) | decided |
 | Q-036 | P1 | 空栈进入调度模块是否必须？多核同步如何解决？非空栈路径也有同一栈被调度器/其它核心线程同时使用的风险。 | 设计 | 多核/栈 | 合并到 Q-016；不再单独跟踪 | — | [Q-016](questions.md) | dropped |
-| Q-039 | P1 | Step 1 能否阻止“中断→线程/中断”非法路径？是否必须在 Step 2 让中断处理不再走调度？ | 设计 | trap/Step 2 | 新 trap 机制保证中断后一定运行 trap_handler | — | [0003 Step 2](plans/0003-scheduler-refactor/README.md) | decided |
+| Q-039 | P1 | 阶段 A/B 能否阻止“中断→线程/中断”非法路径？是否必须在 trap 通信设计中让中断处理不再走调度？ | 设计 | trap/阶段 A4 | 新 trap 机制保证中断后一定运行 trap_handler | — | [0003 计划](plans/0003-scheduler-refactor/README.md) | decided |
 | Q-041 | P1 | 如何实现跨进程唤醒用户任务，并让唤醒携带数据？ | 设计 | 跨进程唤醒/IPC | 数据随接收队列传递；接收方调度器搬入就绪队列时通过 `Task` 接口写入 TCB；发送方不能调用目标进程的 Task 接口 | — | [D-005](decisions/0005-receive-queue-priority-and-tcb-data.md)、[设计·跨进程唤醒](design/cross-process-wake.md) | decided |
 | Q-042 | P1 | 同步系统调用与异步系统调用是否共用 TrapInfo 发送队列？ | 设计 | trap 队列/优先级 | 不共用；两条独立队列；`trap_handler` 优先同步 trap，再异步系统调用；影子任务恢复前仍需同步 trap 队列 | — | [设计·通信](design/communication.md#同步-trap-与异步系统调用) | decided |
 | Q-043 | P1 | 一对一接收方用 `SchedAction::JustBlock` 等待发送方时，如何避免丢失唤醒？ | 并发 | 唤醒/所有权 | 改用 Future 阻塞流程；接收队列任务按唤醒流程，未阻塞只改 action 为 `Yield` | — | [设计·通信·一对一](design/communication.md#接收方无批处理要求一对一)、[方案2流程图](<archive/2.清晰调度器边界修改/任务及其状态变化流程图（新版，方案2）.drawio>) | decided |
@@ -96,11 +96,11 @@
 | Q-050 | P1 | 用户调度器在操作 per-CPU 变量时被中断，恢复后可能在另一 CPU 运行，如何保证不按旧 `cpuid` 操作原 CPU 的变量？ | 并发 | per-CPU/迁移 | Q-049/Q-051/Q-052 解决循环内；循环外 API 已审计（初始化/销毁按约定、入队 API 本轮关中断、当前任务/栈由 Q-055 的 `Irq` interface 内聚）；目标 K 槽由 trap_handler 传指针，跨 CPU 用 IPI，handler 创建时固定 trap 队列 cpuid | — | [分析·循环外API](analysis/reentrancy/outside-loop-apis.md)、[设计·内核影子任务](design/kernel-shadow-task.md)、[Q-017](questions.md) | decided |
 | Q-051 | P1 | 确定用户态任务被中断使用影子任务后，内核态任务被中断如何处理？ | 设计 | 中断路径/任务上下文 | 不使用内核影子任务；内核任务沿用原有方案，内核调度器仍关中断 | — | [设计·内核影子任务](design/kernel-shadow-task.md)、[设计·可重入](design/reentrancy.md) | decided |
 | Q-052 | P1 | 已确定实现用户态可重入，是否要同时实现内核态可重入？ | 设计 | 内核可重入/同步 | 不实现；内核调度器保持关中断 | — | [分析·Q关联](analysis/reentrancy/q-dependencies.md)、[设计·可重入](design/reentrancy.md) | decided |
-| Q-055 | P1 | vDSO 共享代码如何选择用户态/内核态的 IRQ 实现？ | 接口 | IRQ/特权级/共享代码 | 新增 `Irq` interface；`IrqState` 使用稳定 ABI；用户态实现为 no-op，内核态使用架构实现；vtable 选择沿用现有“特权级 + 地址空间”机制，不需要新增选择逻辑 | Step 0/接口 | [interface.rs:72](../src/interface.rs#L72)、[共享调度器模块代码实现设计](<draft/新版设计/共享调度器模块代码实现设计.md>)、[Q-050](questions.md) | decided |
-| Q-002 | P2 | “事件源”接口是否改名？改成什么？ | 接口 | 接口/OS 适配 | 事件源已删除；旧问题关闭 | — | [0003 Step 2](plans/0003-scheduler-refactor/README.md) | dropped |
-| Q-004 | P2 | 删除 `TrapInfo::new_handler` / `IdleHandler` 后，trap 处理任务和 `SCHEDULER_WAIT_CONTEXT` 如何创建？ | 接口 | trap/初始化 | 不删除；保留 `new_handler` / `IdleHandler` | — | [0003 Step 2](plans/0003-scheduler-refactor/README.md) | decided |
+| Q-055 | P1 | vDSO 共享代码如何选择用户态/内核态的 IRQ 实现？ | 接口 | IRQ/特权级/共享代码 | 新增 `Irq` interface；`IrqState` 使用稳定 ABI；用户态实现为 no-op，内核态使用架构实现；vtable 选择沿用现有“特权级 + 地址空间”机制，不需要新增选择逻辑 | 阶段 A1/接口 | [interface.rs:72](../src/interface.rs#L72)、[共享调度器模块代码实现设计](<draft/新版设计/共享调度器模块代码实现设计.md>)、[Q-050](questions.md) | decided |
+| Q-002 | P2 | “事件源”接口是否改名？改成什么？ | 接口 | 接口/OS 适配 | 事件源已删除；旧问题关闭 | — | [0003 计划](plans/0003-scheduler-refactor/README.md) | dropped |
+| Q-004 | P2 | 删除 `TrapInfo::new_handler` / `IdleHandler` 后，trap 处理任务和 `SCHEDULER_WAIT_CONTEXT` 如何创建？ | 接口 | trap/初始化 | 不删除；保留 `new_handler` / `IdleHandler` | — | [0003 计划](plans/0003-scheduler-refactor/README.md) | decided |
 | Q-020 | P2 | 内核任务与用户任务的 TCB 是否统一保存？如何保存？ | 设计 | TCB/接口 | 保存在各自地址空间，不统一保存 | — | [数据结构修改·任务](<draft/新版设计/数据结构修改.md#任务>) | decided |
-| Q-023 | P2 | 内核是否访问调度器的 `sources` 字段？`init_except_sources` 的假设是否成立？ | 实现 | 初始化/共享数据 | `Scheduler.sources` 删除；旧问题关闭 | — | [0003 Step 2](plans/0003-scheduler-refactor/README.md) | dropped |
+| Q-023 | P2 | 内核是否访问调度器的 `sources` 字段？`init_except_sources` 的假设是否成立？ | 实现 | 初始化/共享数据 | `Scheduler.sources` 删除；旧问题关闭 | — | [0003 计划](plans/0003-scheduler-refactor/README.md) | dropped |
 | Q-025 | P2 | `get_stack_type` 用 sp/fp 判断空栈是否正确？如何替换？ | 实现 | 栈/调度循环 | 不再使用 `get_stack_type` 判断栈类型；代码残留由额外步骤清理 | — | [trampoline.rs:11](../src/stack/trampoline.rs#L11)、[0003 额外步骤](plans/0003-scheduler-refactor/README.md) | decided |
 | Q-026 | P2 | `wait_for_runnable_task` 的休眠循环 bug 如何解决？ | 实现 | 多核/休眠 | 与 Q-017 是同一问题，已合并跟踪 | — | [Q-017](questions.md)、[main_loop.rs:378](../src/main_loop.rs#L378) | dropped |
 | Q-031 | P2 | `Task::register_waker` 的语义和所有权是什么？与 `block_and_wake/waker.rs` 如何统一？ | 接口 | 唤醒/接口 | 不需要该接口；协程 `poll` 会自动注入 waker | — | [数据结构修改·任务](<draft/新版设计/数据结构修改.md#任务>)、[waker.rs](../src/block_and_wake/waker.rs) | decided |
@@ -109,7 +109,7 @@
 | Q-053 | P2 | 此次重构是否完全实现调度器无锁化？ | 设计 | 无锁化/修改面 | 在 Q-049/Q-050/Q-051/Q-052 当前选型下，暂不实现而不出现问题 | — | [分析·锁](analysis/reentrancy/locks.md)、[分析·同核](analysis/reentrancy/same-core-sync.md) | decided |
 | Q-054 | P2 | 此次重构是否需要修改多步状态更新？ | 设计 | 多步更新/同步 | 在 Q-049/Q-050/Q-051/Q-052 当前选型下，暂不修改而不出现问题 | — | [分析·同核](analysis/reentrancy/same-core-sync.md)、[分析·锁](analysis/reentrancy/locks.md) | decided |
 | Q-021 | P3 | 内核态服务任务（`trap_handler`、异常处理等）是否也关闭中断以优化性能？ | 设计 | 中断/性能 | 关中断 | — | [设计·通信](design/communication.md) | decided |
-| Q-034 | P3 | 事件源是否需要动态创建？生命周期由谁管理？ | 设计 | 事件源生命周期 | 事件源删除；动态创建不再需要 | — | [0003 Step 2](plans/0003-scheduler-refactor/README.md) | dropped |
-| Q-037 | P3 | 调度器 `sources` 是否需要活跃标志？ | 设计 | 调度查询/性能 | `sources` 删除；活跃标志不再需要 | — | [0003 Step 2](plans/0003-scheduler-refactor/README.md) | dropped |
+| Q-034 | P3 | 事件源是否需要动态创建？生命周期由谁管理？ | 设计 | 事件源生命周期 | 事件源删除；动态创建不再需要 | — | [0003 计划](plans/0003-scheduler-refactor/README.md) | dropped |
+| Q-037 | P3 | 调度器 `sources` 是否需要活跃标志？ | 设计 | 调度查询/性能 | `sources` 删除；活跃标志不再需要 | — | [0003 计划](plans/0003-scheduler-refactor/README.md) | dropped |
 
 关闭项保留原行；`decided` 是已决定，`dropped` 是考虑过并放弃。超过约 300 行或 100 条时，把较早的关闭项移到 `questions-closed.md`。

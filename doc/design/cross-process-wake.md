@@ -94,4 +94,4 @@ applies_to:
 
 ## 现状（非规范）
 
-当前代码尚未实现跨进程接收队列；本设计只是 Step 2 的目标。执行安排见 [0003 计划](../plans/0003-scheduler-refactor/README.md)，选型见 [D-005](../decisions/0005-receive-queue-priority-and-tcb-data.md)。
+当前代码尚未实现跨进程接收队列；本设计是阶段 A4 的目标。执行安排见 [0003 计划](../plans/0003-scheduler-refactor/README.md)，选型见 [D-005](../decisions/0005-receive-queue-priority-and-tcb-data.md)。

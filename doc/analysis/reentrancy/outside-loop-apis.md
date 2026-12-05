@@ -123,7 +123,7 @@ Q-050 的“循环外 API”部分可以收束为：
 - **当前任务/栈类 API**：由 Q-055 的 `Irq` interface 内聚；
 - **调度 API**：已维护开关中断，不需要额外处理。
 
-因此“循环外 API 是否可能开中断访问 per-CPU 数据”已经审计完；但 Q-050 在 [kernel-shadow-task.md](../../design/kernel-shadow-task.md) 中还承担 per-CPU K 槽、handler CPU 和跨 CPU 完成/唤醒，这些不由本分析覆盖。Q-050 是否整体关闭，取决于是否把这些剩余项拆到新的 Q。
+因此“循环外 API 是否可能开中断访问 per-CPU 数据”已经审计完。Q-050 的其余部分也已确定：目标 K 槽由 `trap_handler` 传指针，跨 CPU 用 IPI，handler 在创建时固定其处理队列的 cpuid。Q-050 已关闭。
 
 ## 相关文档
 

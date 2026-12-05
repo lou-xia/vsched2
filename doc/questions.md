@@ -44,7 +44,6 @@
 
 | ID | 优先级 | 问题 | 类型 | 影响 | 现状/倾向 | 阻塞谁 | 详见 | 状态 |
 |---|---|---|---|---|---|---|---|---|
-| Q-050 | P1 | 用户调度器在操作 per-CPU 变量时被中断，恢复后可能在另一 CPU 运行，如何保证不按旧 `cpuid` 操作原 CPU 的变量？ | 并发 | per-CPU/迁移 | 循环外 API 已审计：初始化/销毁按约定安全，入队 API 本轮内部关中断，当前任务/栈由 Q-055 的 `Irq` interface 内聚；剩余问题是 per-CPU K 槽目标、handler CPU 归属和跨 CPU 完成/唤醒（Q-017） | 可重入/Step 3 | [分析·循环外API](analysis/reentrancy/outside-loop-apis.md)、[设计·内核影子任务](design/kernel-shadow-task.md)、[0003 Step 3](plans/0003-scheduler-refactor/README.md) | open |
 | Q-024 | P2 | `trap_wait_queue` 中“用户态任务一定位于当前地址空间”的假设是否成立？ | 实现 | trap/地址空间 | 暂不能假设；创建影子任务时增加“设置 K 的 vspace”操作；同核 trap_handler 立即执行可保证，被其它核心执行或 handler 被抢占后执行则不能保证 | trap | [trap_wait_queue.rs:160](../src/schedule/trap_wait_queue.rs#L160)、[设计·内核影子任务](design/kernel-shadow-task.md) | open |
 
 ### 共享数据与初始化
@@ -94,6 +93,7 @@
 | Q-046 | P1 | 如何判断批处理接收方任务不在线，并与唤醒同步以避免丢失/重复唤醒？ | 并发 | 离线检测/唤醒 | 由共享阻塞队列信号量同步；发送唤醒、处理递减、0/负阻塞 | — | [设计·通信·批处理](design/communication.md#接收方有批处理要求多对一) | decided |
 | Q-048 | P1 | 内核态可能同时操作用户态任务和内核态任务两种 `Task` 实现，但 `TaskVirtImpl` 不支持运行时多态，如何统一/选择？ | 接口 | 任务多态/内核访问 | 使用影子任务及跨进程唤醒后，每个调度器只访问自身任务的字段；跨进程唤醒只拿任务指针，不访问其字段，因此不需要解决多态 | — | [设计·内核影子任务](design/kernel-shadow-task.md)、[设计·可重入](design/reentrancy.md) | decided |
 | Q-049 | P1 | `trap_handler` 完成后，是直接恢复对应的内核影子任务（不走调度、无抢占），还是正常走调度（有抢占但需管理多个影子任务）？ | 设计 | trap 恢复/抢占 | 直接恢复对应的内核任务；采用 per-CPU K 停放；详细调度流程见新版 kschedule 图 | — | [kschedule 图](<design/scheduling-loop/任务切换模型-kschedule（0003新版）.drawio>)、[设计·内核影子任务](design/kernel-shadow-task.md) | decided |
+| Q-050 | P1 | 用户调度器在操作 per-CPU 变量时被中断，恢复后可能在另一 CPU 运行，如何保证不按旧 `cpuid` 操作原 CPU 的变量？ | 并发 | per-CPU/迁移 | Q-049/Q-051/Q-052 解决循环内；循环外 API 已审计（初始化/销毁按约定、入队 API 本轮关中断、当前任务/栈由 Q-055 的 `Irq` interface 内聚）；目标 K 槽由 trap_handler 传指针，跨 CPU 用 IPI，handler 创建时固定 trap 队列 cpuid | — | [分析·循环外API](analysis/reentrancy/outside-loop-apis.md)、[设计·内核影子任务](design/kernel-shadow-task.md)、[Q-017](questions.md) | decided |
 | Q-051 | P1 | 确定用户态任务被中断使用影子任务后，内核态任务被中断如何处理？ | 设计 | 中断路径/任务上下文 | 不使用内核影子任务；内核任务沿用原有方案，内核调度器仍关中断 | — | [设计·内核影子任务](design/kernel-shadow-task.md)、[设计·可重入](design/reentrancy.md) | decided |
 | Q-052 | P1 | 已确定实现用户态可重入，是否要同时实现内核态可重入？ | 设计 | 内核可重入/同步 | 不实现；内核调度器保持关中断 | — | [分析·Q关联](analysis/reentrancy/q-dependencies.md)、[设计·可重入](design/reentrancy.md) | decided |
 | Q-055 | P1 | vDSO 共享代码如何选择用户态/内核态的 IRQ 实现？ | 接口 | IRQ/特权级/共享代码 | 新增 `Irq` interface；`IrqState` 使用稳定 ABI；用户态实现为 no-op，内核态使用架构实现；vtable 选择沿用现有“特权级 + 地址空间”机制，不需要新增选择逻辑 | Step 0/接口 | [interface.rs:72](../src/interface.rs#L72)、[共享调度器模块代码实现设计](<draft/新版设计/共享调度器模块代码实现设计.md>)、[Q-050](questions.md) | decided |

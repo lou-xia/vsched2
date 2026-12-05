@@ -96,9 +96,8 @@ pub trait Irq {
 - 当前调度 API 中的 `resched` 调用点：
   - `yield_now`：先获取 IRQ guard，再调用；符合。
   - `block`：先获取 IRQ guard，再调用；符合。
-  - `exit`：没有获取 IRQ guard 就调用；**当前不符合 `resched` 的关中断约定**。
-- 因此不能直接断言“所有调用者都已关中断”。需要先处理 `exit`：在调用 `resched` 前获取 IRQ guard，或明确修改该 API 的约定。
-- `exit` 修正后，`resched` 的实现可以直接调用 `take_current_stack`，不必再额外包一层关中断。
+  - `exit`：已在调用 `resched` 前获取 IRQ guard；符合。
+- 三个 `resched` 调用点现在都在内核态关中断环境下；`resched` 的实现可以直接调用 `take_current_stack`，不必再额外包一层关中断。
 - 上文“关中断”均指内核态；用户态通过可重入设计保证正确性，不要求关中断。
 
 ## 接口影响
@@ -118,7 +117,7 @@ pub trait Irq {
 - 任务上下文保存/恢复时 `usize` 状态一致；
 - 嵌套 disable/restore 不丢失状态；
 - 共享代码中不再直接使用 `kernel_guard::IrqSave`；
-- `exit` 修正后，所有 `resched` 调用点都在内核态关中断；
+- 所有 `resched` 调用点都在内核态关中断；
 - 构建通过；无自动测试的部分用场景走查。
 
 ## 相关文档

@@ -473,6 +473,7 @@ async_api!(yield_now_async, YieldFuture, yield_poll);
 pub extern "C" fn exit() {
     let current = get_current_task();
     current.set_action(crate::SchedAction::Exit);
+    current.set_irq_state(IrqSave::acquire());
     current.resched();
     unreachable!();
 }

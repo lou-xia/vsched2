@@ -94,7 +94,7 @@ Q-055 实施后，该 guard 通过 `Irq` interface 获取，共享代码不直�
 
 ### 6. 当前任务/栈 API
 
-> Q-055 已决定把 IRQ 开关改为 `Irq` interface。因此下文的 `IrqSave` 内聚方案在实施时应改为接口调用：用户态 no-op，内核态使用架构实现；共享代码不直接依赖 `kernel_guard`。
+> Q-055 已决定把 IRQ 开关改为 `Irq` interface（设计见 [irq-interface.md](../../design/irq-interface.md)）。因此下文的 `IrqSave` 内聚方案在实施时应改为接口调用：用户态 no-op，内核态使用架构实现；共享代码不直接依赖 `kernel_guard`。
 
 `current_task_ptr`、`set_current_task_ptr`、`take_current_stack` 都通过 `SmpVirtImpl::cpu_id()` 访问 per-CPU 槽位：
 

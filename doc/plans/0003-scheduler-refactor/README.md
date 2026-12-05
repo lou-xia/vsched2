@@ -38,10 +38,11 @@ applies_to:
 
 ### A1：IRQ 接口
 
-- 决策：Q-055（新增 `Irq` interface，`IrqState` 稳定 ABI；用户态 no-op，内核态架构实现；vtable 沿用特权级 + 地址空间机制）。
+- 决策：Q-055（新增 `Irq` interface，中断状态直接用 `usize`；用户态 no-op，内核态架构实现；vtable 沿用特权级 + 地址空间机制）。
+- 设计：[irq-interface.md](../../design/irq-interface.md)。
 - 需要产出：
-  - `Irq`/`IrqState` 的精确接口；
-  - `Task::set_irq_state/get_irq_state` 的最终签名；
+  - `Irq` 的精确接口（`disable() -> usize` / `restore(usize)`）；
+  - `Task::set_irq_state/get_irq_state` 改用 `usize` 的签名；
   - 用户态/内核态 vtable 的初始化时机和初始化者；
   - 共享代码中 `kernel_guard::IrqSave` 的替换范围。
 - 不做：改代码；接口细节未定时不写实施切片。

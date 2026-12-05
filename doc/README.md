@@ -109,6 +109,7 @@ vsched2/
     ├── design/
     │   ├── README.md             # existing：设计索引/状态
     │   ├── overview.md           # existing：Layer 2 架构总览
+    │   ├── irq-interface.md      # existing：阶段 A1 IRQ 接口设计
     │   ├── user-interrupt-context.md  # existing：用户态任务中断上下文
     │   ├── cross-process-wake.md # existing：跨进程唤醒
     │   ├── communication.md      # existing：事件源/接收队列通信方案

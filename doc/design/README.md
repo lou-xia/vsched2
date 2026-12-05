@@ -5,6 +5,7 @@
 | 设计 | 状态 | 回答 |
 |---|---|---|
 | [overview.md](overview.md) | draft | Layer 2 架构总览：问题、系统上下文、核心模型、执行/调度层次、通信边界、模块边界和不变量 |
+| [irq-interface.md](irq-interface.md) | draft | 阶段 A1：`Irq`/`usize` 状态、用户态/内核态 vtable、共享代码替换 |
 | [user-interrupt-context.md](user-interrupt-context.md) | superseded | 历史过渡稿；已被 D-004 / `kernel-shadow-task.md` 取代 |
 | [scheduling-loop/design.md](scheduling-loop/design.md) | draft | 调度循环目标路径；文字路径表仍待从 D-001 重写为 D-004/Q-049，最新图见 [图索引](scheduling-loop/README.md) |
 | [cross-process-wake.md](cross-process-wake.md) | draft | 跨进程唤醒的问题、VVAR 接收队列方案和未决项；选型见 [D-005](../decisions/0005-receive-queue-priority-and-tcb-data.md) |

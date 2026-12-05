@@ -10,9 +10,9 @@ applies_to:
   - src/stack
 ---
 
-# 调度模块三阶段重构计划
+# 调度模块重构计划（步骤 0 + 三阶段）
 
-> 当前步骤：步骤 1“调度循环修改”。顺序是依赖顺序：先让调度循环与修正后的新图一致，再重构事件源，最后实现可重入。步骤 2/3 的分析和设计尚未完成，不写可执行步骤。
+> 当前步骤：步骤 0“IRQ 接口前置”。它把共享 vDSO 代码的开关中断从编译时 `kernel_guard` 改为接口，是步骤 1/2/3 的共同前置。步骤 1/2/3 的分析和设计尚未全部完成，不写可执行步骤。
 
 ## 背景与目标
 
@@ -21,15 +21,55 @@ applies_to:
 - 最后实现调度模块可重入：把调度模块代码也视为任务的一部分，用嵌套现场和交接协议避免覆盖/重复/死锁。
 - 非目标：本文档不补完所有 reference/design，不解决全部 Q，不在计划阶段改代码。
 
-## 三个步骤
+## 步骤总览
 
 | 步骤 | 目标 | 前置 | 产出 | 状态 |
 |---|---|---|---|---|
-| 1. 调度循环修改 | 先整理并修正新图，再按图修改调度循环 | 图错误清单、图→代码映射 | 修正图 + `design/scheduling-loop` + 代码 | draft（当前） |
-| 2. trap 机制与通信机制重构 | 修改 trap 触发后的调度行为；删除事件源，建立跨进程唤醒/接收队列通信 | 步骤 1、跨进程唤醒分析/设计 | `design/trap`、`design/communication` + 代码 | blocked（分析/设计未完成） |
-| 3. 调度模块可重入 | 把调度模块代码视为任务一部分，实现可重入 | 步骤 1/2、可重入分析/设计 | `design/reentrancy` + `design/kernel-shadow-task` + 代码 | blocked（分析/设计未完成） |
+| 0. IRQ 接口前置 | 共享 vDSO 代码使用接口开关中断 | Q-055 | `Irq`/`IrqState` 接口 + vtable + 代码 | draft（当前） |
+| 1. 调度循环修改 | 先整理并修正新图，再按图修改调度循环 | 步骤 0、图错误清单、图→代码映射 | 修正图 + `design/scheduling-loop` + 代码 | draft（1.1/1.2 部分完成；代码待步骤 0） |
+| 2. trap 机制与通信机制重构 | 修改 trap 触发后的调度行为；删除事件源，建立跨进程唤醒/接收队列通信 | 步骤 0/1、跨进程唤醒分析/设计 | `design/trap`、`design/communication` + 代码 | blocked（分析/设计未完成） |
+| 3. 调度模块可重入 | 把调度模块代码视为任务一部分，实现可重入 | 步骤 0/1/2、可重入分析/设计 | `design/reentrancy` + `design/kernel-shadow-task` + 代码 | blocked（分析/设计未完成） |
 
-> 额外步骤“清理冗余代码”见文末，不并入三阶段。
+> 额外步骤“清理冗余代码”见文末，不并入主步骤。
+
+## 步骤 0：IRQ 接口前置（当前）
+
+### 理由
+
+vDSO 共享代码在用户态和内核态使用同一个二进制，不能用编译时目标决定 `kernel_guard::IrqSave` 的实现；用 `IN_KERNEL` 判断又要在开中断下读 per-CPU 数据，可能取到旧 CPU 的值。
+
+Q-055 已决定：新增 `Irq` interface，`IrqState` 使用稳定 ABI；用户态实现为 no-op，内核态使用架构实现；vtable 选择沿用现有“特权级 + 地址空间”机制。
+
+### 具体修改
+
+1. 在 `src/interface.rs` 增加 `Irq` 接口：
+   - `disable() -> IrqState`；
+   - `restore(state: IrqState)`。
+2. 用 `Irq` 接口替换共享代码中的 `kernel_guard::IrqSave`：
+   - `src/api.rs` 的调度 API；
+   - `src/main_loop.rs` 的协程运行路径；
+   - `src/schedule/trap_wait_queue.rs`。
+3. 修改 `Task::set_irq_state` / `get_irq_state` 的参数类型，从 `<IrqSave as BaseGuard>::State` 改为 `IrqState`。
+4. 初始化用户态/内核态两套 vtable；内核实现内部仍可使用 `kernel_guard`，但共享代码不再直接依赖它。
+5. 更新接口影响表、`reference/interfaces.md`（待建）和相关设计文档。
+
+### 接口影响
+
+| 旧 | 新 | 理由 |
+|---|---|---|
+| `kernel_guard::IrqSave` 在共享代码中 | `Irq` interface | 共享代码不能按编译目标选择实现 |
+| `<IrqSave as BaseGuard>::State` | `IrqState` | 给 vDSO ABI 一个稳定状态类型 |
+| `Task::set_irq_state/get_irq_state` 使用 `IrqSave::State` | 使用 `IrqState` | 与接口状态一致 |
+| 用户态/内核态共用编译时实现 | 两套 vtable | 用户态 no-op，内核态执行特权指令 |
+
+### 验证
+
+- 用户态调用 `Irq` 不执行特权指令；
+- 内核态 `disable/restore` 正确保存并恢复中断状态；
+- 任务上下文保存/恢复时 `IrqState` 一致；
+- 嵌套 disable/restore 不丢失状态；
+- 共享代码中不再直接使用 `kernel_guard::IrqSave`；
+- 构建通过；无自动测试的部分用场景走查。
 
 ## 步骤 1：调度循环修改
 

@@ -30,14 +30,14 @@ status: draft
 | `kernel_init_secondary` | 副核初始化，约定关中断 | 不会在开中断下调用 | 当前约定足够 |
 | `process_init` | 进程创建前 | 进程尚未创建，进程相关内容无其它执行流访问 | 安全；跨进程只看槽位分配 |
 | `user_init` | 用户调度器初始化，进程创建前 | 同上 | 安全 |
-| `process_drop` | 进程销毁 | 需要保证该进程已无运行/就绪/阻塞任务 | **需补 OS 约定** |
-| `push_task_into_current` | 放入当前进程/当前特权级就绪队列 | 被中断时可能阻碍当前进程就绪队列，造成死锁 | **需要关中断/内部 guard** |
-| `push_task` | 按任务归属放入就绪队列 | 可能操作当前进程就绪队列，死锁 | **需要关中断/内部 guard** |
-| `push_task_into_process` | 放入指定进程就绪队列 | 目标可能是当前进程；同样有死锁风险 | **需要关中断/内部 guard** |
+| `process_drop` | 进程销毁 | 调用时该进程已无运行/就绪/阻塞任务 | **已定：新增 OS 约定**；释放槽位为最后原子操作 |
+| `push_task_into_current` | 放入当前进程/当前特权级就绪队列 | 被中断时可能阻碍当前进程就绪队列，造成死锁 | **本轮 API 内使用 IRQ guard 关中断**；无锁化后取消 |
+| `push_task` | 按任务归属放入就绪队列 | 可能操作当前进程就绪队列，死锁 | **本轮 API 内使用 IRQ guard 关中断**；无锁化后取消 |
+| `push_task_into_process` | 放入指定进程就绪队列 | 目标可能是当前进程；同样有死锁风险 | **本轮 API 内使用 IRQ guard 关中断**；无锁化后取消 |
 | `trap_handler` | trap 处理任务，约定关中断 | 不会在开中断下调用 | 当前约定足够 |
-| `current_task_ptr` | 读取当前 CPU 的当前任务 | `cpu_id()` 旧值/迁移导致读错槽位 | 当前约定关中断；可用 `IrqSave` 内聚 |
-| `set_current_task_ptr` | 写当前 CPU 的当前任务 | 同上 | 当前约定关中断；可用 `IrqSave` 内聚 |
-| `take_current_stack` | 取当前 CPU 的当前栈 | 同上，且涉及栈锁 | 当前约定关中断；可用 `IrqSave` 内聚 |
+| `current_task_ptr` | 读取当前 CPU 的当前任务 | `cpu_id()` 旧值/迁移导致读错槽位 | 当前约定关中断；Q-055 后由 `Irq` interface 内聚 |
+| `set_current_task_ptr` | 写当前 CPU 的当前任务 | 同上 | 当前约定关中断；Q-055 后由 `Irq` interface 内聚 |
+| `take_current_stack` | 取当前 CPU 的当前栈 | 同上，且涉及栈锁 | 当前约定关中断；Q-055 后由 `Irq` interface 内聚 |
 | 调度 API | `yield_now`、`block`、`wake` 等 | 已维护开关中断 | 安全 |
 
 ## 逐项分析
@@ -62,11 +62,11 @@ status: draft
 
 ### 3. `process_drop`
 
-`process_drop` 需要新增 OS 约定：
+`process_drop` 新增 OS 约定：
 
 > 调用时，该进程下已经不存在运行/就绪/阻塞任务。
 
-在这个前提下，释放进程槽位是最后一个操作，且使用原子指令，因此被中断不会导致全局状态不一致。
+在这个前提下，释放进程槽位是最后一个操作，且使用原子指令，因此被中断不会导致全局状态不一致。该约定需要写入 OS 适配接口文档。
 
 如果该约定不成立，仍可能有其它执行流通过进程表访问正在释放的调度器或任务。
 
@@ -80,12 +80,9 @@ status: draft
 - 如果阻碍的是当前进程的就绪队列，可能形成死锁；
 - 即使目标不是当前进程，也需要明确调用者是否允许在开中断下调用。
 
-建议二选一：
+已决定：**本轮重构在 API 内部使用 IRQ guard 关中断**，调用者不必再包一层；等未来实现无锁化后，再取消这里的关中断。
 
-1. 在 API 内部使用 `IrqSave` 之类的作用域 guard，调用者不必再包一层；
-2. 明确要求调用者关中断，并在 API 文档中写成硬约定。
-
-不能只依赖“调用者一般会关中断”。
+Q-055 实施后，该 guard 通过 `Irq` interface 获取，共享代码不直接依赖 `kernel_guard`；语义仍等价于 `IrqSave`。
 
 参考：[api.rs:277](../../../src/api.rs#L277)、[api.rs:291](../../../src/api.rs#L291)、[api.rs:337](../../../src/api.rs#L337)、[ready_queue.rs:28](../../../src/schedule/ready_queue.rs#L28)。
 
@@ -105,11 +102,11 @@ status: draft
 - 从而读写错误 CPU 的当前任务/栈槽位；
 - 当前文档约定关中断，但这要求每个调用点都遵守。
 
-可以考虑把 `IrqSave` 放进函数内部，使“关中断”从调用者约定变成 API 自身保证；这不会改变语义，但会改变接口的调用约束。
+Q-055 已决定把 `IrqSave` 换成 `Irq` interface；这些 API 可以在内部获取 IRQ guard，把“关中断”从调用者约定变成 API 自身保证。
 
 参考：[api.rs:388](../../../src/api.rs#L388)、[api.rs:397](../../../src/api.rs#L397)、[api.rs:414](../../../src/api.rs#L414)。
 
-同类补充：`current_vspace` 也使用 `cpu_id()` 读取 per-CPU 的 `CURRENT_VSPACE`，文档同样要求关中断；如果统一改为 `IrqSave`，应一并处理。
+同类补充：`current_vspace` 也使用 `cpu_id()` 读取 per-CPU 的 `CURRENT_VSPACE`，文档同样要求关中断；如果统一改为 `Irq` interface，应一并处理。
 
 参考：[api.rs:364](../../../src/api.rs#L364)。
 
@@ -119,14 +116,14 @@ status: draft
 
 ## 对 Q-050 的影响
 
-Q-050 的范围可以缩小为：
+Q-050 的“循环外 API”部分可以收束为：
 
 - **初始化/销毁类 API**：由调用场景或新增 OS 约定保证安全；
-- **就绪队列入队 API**：仍有开中断死锁风险，需要决定内部 guard 还是调用者约定；
-- **当前任务/栈类 API**：仍有旧 `cpu_id()` 风险，可改为 API 内部 `IrqSave`；
+- **就绪队列入队 API**：本轮 API 内关中断，无锁化后取消；
+- **当前任务/栈类 API**：由 Q-055 的 `Irq` interface 内聚；
 - **调度 API**：已维护开关中断，不需要额外处理。
 
-因此 Q-050 仍保持 open，但问题已从“调度循环外都可能迁移”细化为“具体 API 的约定和 guard 选择”。
+因此“循环外 API 是否可能开中断访问 per-CPU 数据”已经审计完；但 Q-050 在 [kernel-shadow-task.md](../../design/kernel-shadow-task.md) 中还承担 per-CPU K 槽、handler CPU 和跨 CPU 完成/唤醒，这些不由本分析覆盖。Q-050 是否整体关闭，取决于是否把这些剩余项拆到新的 Q。
 
 ## 相关文档
 

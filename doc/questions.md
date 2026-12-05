@@ -44,7 +44,7 @@
 
 | ID | 优先级 | 问题 | 类型 | 影响 | 现状/倾向 | 阻塞谁 | 详见 | 状态 |
 |---|---|---|---|---|---|---|---|---|
-| Q-050 | P1 | 用户调度器在操作 per-CPU 变量时被中断，恢复后可能在另一 CPU 运行，如何保证不按旧 `cpuid` 操作原 CPU 的变量？ | 并发 | per-CPU/迁移 | Q-049 选型下用户态 per-CPU 不迁移；Q-051/Q-052 下调度循环内内核 per-CPU 不迁移；调度循环外 API 的逐项审计见分析，仍需确定入队 API 的 guard 和当前任务/栈 API 的 `IrqSave` | 可重入/Step 3 | [分析·循环外API](analysis/reentrancy/outside-loop-apis.md)、[设计·内核影子任务](design/kernel-shadow-task.md)、[0003 Step 3](plans/0003-scheduler-refactor/README.md) | open |
+| Q-050 | P1 | 用户调度器在操作 per-CPU 变量时被中断，恢复后可能在另一 CPU 运行，如何保证不按旧 `cpuid` 操作原 CPU 的变量？ | 并发 | per-CPU/迁移 | 循环外 API 已审计：初始化/销毁按约定安全，入队 API 本轮内部关中断，当前任务/栈由 Q-055 的 `Irq` interface 内聚；剩余问题是 per-CPU K 槽目标、handler CPU 归属和跨 CPU 完成/唤醒（Q-017） | 可重入/Step 3 | [分析·循环外API](analysis/reentrancy/outside-loop-apis.md)、[设计·内核影子任务](design/kernel-shadow-task.md)、[0003 Step 3](plans/0003-scheduler-refactor/README.md) | open |
 | Q-024 | P2 | `trap_wait_queue` 中“用户态任务一定位于当前地址空间”的假设是否成立？ | 实现 | trap/地址空间 | 暂不能假设；创建影子任务时增加“设置 K 的 vspace”操作；同核 trap_handler 立即执行可保证，被其它核心执行或 handler 被抢占后执行则不能保证 | trap | [trap_wait_queue.rs:160](../src/schedule/trap_wait_queue.rs#L160)、[设计·内核影子任务](design/kernel-shadow-task.md) | open |
 
 ### 共享数据与初始化
@@ -96,7 +96,7 @@
 | Q-049 | P1 | `trap_handler` 完成后，是直接恢复对应的内核影子任务（不走调度、无抢占），还是正常走调度（有抢占但需管理多个影子任务）？ | 设计 | trap 恢复/抢占 | 直接恢复对应的内核任务；采用 per-CPU K 停放；详细调度流程见新版 kschedule 图 | — | [kschedule 图](<design/scheduling-loop/任务切换模型-kschedule（0003新版）.drawio>)、[设计·内核影子任务](design/kernel-shadow-task.md) | decided |
 | Q-051 | P1 | 确定用户态任务被中断使用影子任务后，内核态任务被中断如何处理？ | 设计 | 中断路径/任务上下文 | 不使用内核影子任务；内核任务沿用原有方案，内核调度器仍关中断 | — | [设计·内核影子任务](design/kernel-shadow-task.md)、[设计·可重入](design/reentrancy.md) | decided |
 | Q-052 | P1 | 已确定实现用户态可重入，是否要同时实现内核态可重入？ | 设计 | 内核可重入/同步 | 不实现；内核调度器保持关中断 | — | [分析·Q关联](analysis/reentrancy/q-dependencies.md)、[设计·可重入](design/reentrancy.md) | decided |
-| Q-055 | P1 | vDSO 共享代码如何选择用户态/内核态的 IRQ 实现？ | 接口 | IRQ/特权级/共享代码 | 新增 `Irq` interface；`IrqState` 使用稳定 ABI；用户态实现为 no-op，内核态使用架构实现；按当前特权级选择用户态/内核态 vtable，不能只按地址空间或 `IN_KERNEL` 判断 | Step 0/接口 | [interface.rs:72](../src/interface.rs#L72)、[共享调度器模块代码实现设计](<draft/新版设计/共享调度器模块代码实现设计.md>)、[Q-050](questions.md) | decided |
+| Q-055 | P1 | vDSO 共享代码如何选择用户态/内核态的 IRQ 实现？ | 接口 | IRQ/特权级/共享代码 | 新增 `Irq` interface；`IrqState` 使用稳定 ABI；用户态实现为 no-op，内核态使用架构实现；vtable 选择沿用现有“特权级 + 地址空间”机制，不需要新增选择逻辑 | Step 0/接口 | [interface.rs:72](../src/interface.rs#L72)、[共享调度器模块代码实现设计](<draft/新版设计/共享调度器模块代码实现设计.md>)、[Q-050](questions.md) | decided |
 | Q-002 | P2 | “事件源”接口是否改名？改成什么？ | 接口 | 接口/OS 适配 | 事件源已删除；旧问题关闭 | — | [0003 Step 2](plans/0003-scheduler-refactor/README.md) | dropped |
 | Q-004 | P2 | 删除 `TrapInfo::new_handler` / `IdleHandler` 后，trap 处理任务和 `SCHEDULER_WAIT_CONTEXT` 如何创建？ | 接口 | trap/初始化 | 不删除；保留 `new_handler` / `IdleHandler` | — | [0003 Step 2](plans/0003-scheduler-refactor/README.md) | decided |
 | Q-020 | P2 | 内核任务与用户任务的 TCB 是否统一保存？如何保存？ | 设计 | TCB/接口 | 保存在各自地址空间，不统一保存 | — | [数据结构修改·任务](<draft/新版设计/数据结构修改.md#任务>) | decided |

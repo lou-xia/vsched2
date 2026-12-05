@@ -10,7 +10,7 @@ applies_to:
 
 # 内核影子任务
 
-> 目标设计，不是已实现代码。核心选择由 [D-004](../decisions/0004-kernel-shadow-task.md)（accepted）确定；D-001 已被 D-004 取代。Q-049 已选择直接恢复 per-CPU K；Q-051/Q-052 不实现内核影子任务和内核态可重入；Q-050 仍 open。
+> 目标设计，不是已实现代码。核心选择由 [D-004](../decisions/0004-kernel-shadow-task.md)（accepted）确定；D-001 已被 D-004 取代。Q-049 已选择直接恢复 per-CPU K；Q-051/Q-052 不实现内核影子任务和内核态可重入；Q-050 的循环外 API 部分已审计，剩余 K 槽/handler CPU/跨 CPU 完成仍 open。
 
 ## 问题/目标/非目标
 
@@ -171,7 +171,7 @@ K 的 `TaskState` 同时表示 trap 处理状态和 K 的生命周期：
 
 ## 未决 Q
 
-- **Q-050**：per-CPU K 槽的 CPU 归属、handler 的 CPU 归属、跨 CPU 唤醒，以及调度循环外开中断访问 per-CPU 数据。当前仍需确认：
+- **Q-050**：per-CPU K 槽的 CPU 归属、handler 的 CPU 归属和跨 CPU 完成/唤醒。循环外 API 的开关中断已单独审计（入队 API 本轮关中断、当前任务/栈由 Q-055 的 `Irq` interface 内聚）；当前仍需确认：
   1. **目标 K 槽**：handler 创建的任务必须持有目标 K 槽的指针或 CPU id，不能按完成时的 `cpu_id()` 猜。
   2. **跨 CPU 唤醒**：目标 CPU 可能正在休眠；完成任务只置原子标志不够，还需要 IPI/wakeup，否则完成态可能没人处理。
   3. **handler 的 CPU 归属**：handler 内部关中断，不会被抢占；但必须保证 handler 被唤醒后在正确的 CPU 上执行，并操作正确的 K，而不是依赖当前 CPU。
@@ -184,7 +184,7 @@ K 的 `TaskState` 同时表示 trap 处理状态和 K 的生命周期：
 - `CURRENT_TASK` 在 `run_shadow_task` 前恢复为 U。
 - 直接恢复路径下每核心最多一个 K，不发生重复创建。
 - K 状态按 `Blocked → Ready → Running（无 K）` 迁移。
-- 调度循环外开中断访问 per-CPU 数据的迁移场景待 Q-050 确认。
+- 循环外 API 的开中断访问按 outside-loop-apis 的结论处理；K 槽/handler CPU 的剩余问题待 Q-050 确认。
 
 ## 现状与关系
 

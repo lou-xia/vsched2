@@ -10,7 +10,7 @@ applies_to:
 
 # 调度模块可重入：总览
 
-> 目标总览，不是已实现代码。核心选择由 [D-004](../decisions/0004-kernel-shadow-task.md)（accepted）确定；D-001 已被取代。Q-049 已选直接恢复 per-CPU K；Q-051/Q-052 不实现内核影子任务/内核态可重入；Q-053/Q-054 本次暂不实现；Q-050 仍 open。
+> 目标总览，不是已实现代码。核心选择由 [D-004](../decisions/0004-kernel-shadow-task.md)（accepted）确定；D-001 已被取代。Q-049 已选直接恢复 per-CPU K；Q-051/Q-052 不实现内核影子任务/内核态可重入；Q-053/Q-054 本次暂不实现；Q-050 的循环外 API 部分已审计，剩余 K 槽/handler CPU/跨 CPU 完成仍 open。
 
 ## 问题/目标/非目标
 
@@ -31,7 +31,7 @@ applies_to:
 - 设计：[kernel-shadow-task.md](kernel-shadow-task.md)
 - 决策：[D-004](../decisions/0004-kernel-shadow-task.md)（accepted）
 - 作用：把中断上下文从用户任务 TCB 移到内核影子任务，避免内核直接操作用户任务。解决的问题详见 [kernel-shadow-task.md#问题/目标/非目标](kernel-shadow-task.md#问题目标非目标)
-- 关键未决：Q-050（per-CPU 迁移/调度循环外访问）；Q-049/Q-007/Q-018/Q-048 已关闭。
+- 关键未决：Q-050（K 槽/handler CPU/跨 CPU 完成）；循环外 API 已单独审计。Q-049/Q-007/Q-018/Q-048 已关闭。
 
 ### 2. 调度器数据结构无锁化
 
@@ -85,7 +85,7 @@ applies_to:
 
 ## 未决 Q
 
-- **Q-050**：per-CPU 变量与 CPU 迁移的一致性；Q-049 解决用户态 per-CPU 迁移，Q-051/Q-052 解决调度循环内内核 per-CPU；handler 的 CPU 归属和调度循环外开中断访问仍需确认。逐项审计见 [outside-loop-apis.md](../analysis/reentrancy/outside-loop-apis.md)。
+- **Q-050**：per-CPU K 槽、handler 的 CPU 归属和跨 CPU 完成/唤醒仍待确认；循环外 API 的开关中断已审计，见 [outside-loop-apis.md](../analysis/reentrancy/outside-loop-apis.md)。
 - 无锁数据结构的选型、容量和内存回收；影子任务与无锁结构的组合验证。
 
 ## 验证

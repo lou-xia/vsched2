@@ -85,7 +85,7 @@ applies_to:
 
 ## 未决 Q
 
-- **Q-050**：per-CPU 变量与 CPU 迁移的一致性；Q-049 解决用户态 per-CPU 迁移，Q-051/Q-052 解决调度循环内内核 per-CPU；handler 的 CPU 归属和调度循环外开中断访问仍需确认。
+- **Q-050**：per-CPU 变量与 CPU 迁移的一致性；Q-049 解决用户态 per-CPU 迁移，Q-051/Q-052 解决调度循环内内核 per-CPU；handler 的 CPU 归属和调度循环外开中断访问仍需确认。逐项审计见 [outside-loop-apis.md](../analysis/reentrancy/outside-loop-apis.md)。
 - 无锁数据结构的选型、容量和内存回收；影子任务与无锁结构的组合验证。
 
 ## 验证

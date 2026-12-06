@@ -101,10 +101,10 @@ applies_to:
 1. 设置 `current_stack` 为当前栈，分配新的预保存栈；
 2. 参数解析（0/1/2）并根据 `IN_KERNEL` 判断；
    1. 参数为2：进入`kschedule`。
-   2. 参数为0或1 && `IN_KERNEL == false`：`CURRENT_TASK = K`，设置 K 的 pid/地址空间，`IN_KERNEL = true`，`CURRENT_TASK`状态设为`Blocked`，把任务和 `TrapInfo` 加入 trap 处理队列；
-   3. 参数为0 && `IN_KERNEL == true`：`CURRENT_TASK`状态设为`Blocked`，把任务和 `TrapInfo` 加入 trap 处理队列；
-   4. 参数为1 && `IN_KERNEL == true`：`CURRENT_TASK`状态设为`Ready`，把 `TrapInfo` 加入 trap 处理队列；
-3. 唤醒 `trap_handler`；
+   2. 参数为0或1 && `IN_KERNEL == false`：`CURRENT_TASK = K`，设置 K 的 pid/地址空间，`IN_KERNEL = true`，`CURRENT_TASK`状态设为`Blocked`，把任务和 `TrapInfo` （`is_shadow = true`）加入 trap 处理队列；
+   3. 参数为0 && `IN_KERNEL == true`：`CURRENT_TASK`状态设为`Blocked`，把任务和 `TrapInfo` （`is_shadow = false`）加入 trap 处理队列；
+   4. 参数为1 && `IN_KERNEL == true`：`CURRENT_TASK`状态设为`Ready`，把 `TrapInfo` （`is_shadow = false`）加入 trap 处理队列；
+3. 若 `trap_handler` 阻塞：设置其 pid 为 `CURRENT_VSPACE`，唤醒该 handler；
 4. 进入 `push_prev_task`。
 
 ### [`push_prev_task`](任务切换模型-push_prev_task（0003新版）.png)
@@ -198,19 +198,45 @@ applies_to:
 
 **职责**：处理 `TrapInfo`；简单 trap 内联，复杂/可能阻塞的 trap 新建任务；完成后把被 trap 任务（可能为 K）置 `Ready`。
 
+handler 在**内核初始化时预创建并阻塞**，之后只被唤醒，不再创建新 handler。
+
 **时序**：
 
-1. 创建时阻塞，等待trap唤醒。
+1. 内核初始化时创建并阻塞，等待 trap 唤醒；
 2. 从 `TrapWaitQueue` 与未来的异步系统调用队列取得原任务和 trap 参数：
-   1. 未取到trap参数时阻塞，唤醒后返回第2步。
-   2. 取到trap参数：继续后续步骤；
-3. 判断 trap 是否耗时或可能阻塞；
-   1. 不耗时/不阻塞：直接运行 trap 处理程序；
-   2. 耗时/可能阻塞：新建任务处理，唤醒被 trap 任务由新建任务负责（唤醒流程见第4、5步），返回第2步；
-4. 若存在阻塞的原任务：设置状态为 `Ready`；
-5. 若存在阻塞的原任务且不是影子任务：将任务放回就绪队列；
-6. 返回第2步；
+   1. 未取到 trap 参数时阻塞，唤醒后返回第 2 步；
+   2. 取到 trap 参数：继续后续步骤；
+3. 判断 trap 是否耗时或可能阻塞：
+   1. 不耗时/不阻塞：继续判断地址空间；
+   2. 耗时/可能阻塞：新建任务处理，唤醒被 trap 任务由新建任务负责（见第 5、6 步），返回第 2 步；
+4. 判断是否可在当前地址空间处理：
+   1. trap 是中断，或关联任务**不是影子任务**（即可在任意地址空间处理）：可直接处理；
+   2. 关联任务是影子任务 K：用 K 的 pid 与 `CURRENT_VSPACE` 比较；
+      1. 相同：直接处理；
+      2. 不同：新建目标地址空间的任务处理该 trap，handler 不切换 vspace，唤醒被 trap 任务由新建任务负责（见第 5、6 步），返回第 2 步；
+5. 若存在阻塞的原任务：阻塞任务的设置状态为 `Ready`；
+6. 若存在阻塞的原任务且不是影子任务：将任务放回就绪队列；
+7. 返回第 2 步。
 
+**队列条目**：
+
+- `TrapItem` 需要携带 `is_shadow` 标志；
+- 用户态入口创建/取得 K 时置 `true`，普通内核任务置 `false`；
+- handler 用 `is_shadow` 判断是否属于影子任务，不依赖新增 `Task` 接口方法；
+- handler 池在内核初始化时固定创建，后续只唤醒已存在的 handler，不动态新建。
+
+**vspace 规则**：
+
+- handler 内部不调用 `switch_vspace`；
+- 唤醒一个**未运行**的 handler 前，把它的 vspace 设置为当前 K 的 vspace；
+- handler 正在运行时，不允许调度循环修改它的 vspace；
+- 影子任务 K 的 trap 用 K 的 pid 判断目标 vspace；跨 vspace 时新建目标地址空间的任务；
+- 中断和普通内核任务的 trap 可由任意地址空间处理，不需要切换。
+
+**生命周期**：
+
+- `TrapInfo` 中的任务在该 trap 处理完成前必须保持有效；
+- 该任务所属的进程表项也不能在仍有 TrapInfo 引用时被清理，或由任务持有进程生命周期引用（Q-056）。
 
 ### [`thread_entry`](任务切换模型-thread_entry（0003新版）.png)
 
@@ -273,9 +299,9 @@ applies_to:
 ## 未决 Q
 
 - **Q-016**：调度模块与线程共享同一个栈的最终同步方案。
-- **Q-024**：trap 等待队列的地址空间假设/K 的 vspace 设置时机。
 - **Q-017**：IPI 的具体策略。
 - **Q-035**：`Context::into_user` 的用户栈分配/回收。
+- Q-024/Q-056 已关闭，结论见 `trap_handler` 的 vspace/生命周期规则。
 
 ## 验证
 

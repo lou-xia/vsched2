@@ -43,7 +43,6 @@
 
 | ID | 优先级 | 问题 | 类型 | 影响 | 现状/倾向 | 阻塞谁 | 详见 | 状态 |
 |---|---|---|---|---|---|---|---|---|
-| Q-024 | P2 | `trap_wait_queue` 中“用户态任务一定位于当前地址空间”的假设是否成立？ | 实现 | trap/地址空间 | 暂不能假设；创建影子任务时增加“设置 K 的 vspace”操作；同核 trap_handler 立即执行可保证，被其它核心执行或 handler 被抢占后执行则不能保证 | trap | [trap_wait_queue.rs:160](../src/schedule/trap_wait_queue.rs#L160)、[设计·内核影子任务](design/kernel-shadow-task.md) | open |
 
 ### 共享数据与初始化
 
@@ -97,10 +96,12 @@
 | Q-051 | P1 | 确定用户态任务被中断使用影子任务后，内核态任务被中断如何处理？ | 设计 | 中断路径/任务上下文 | 不使用内核影子任务；内核任务沿用原有方案，内核调度器仍关中断 | — | [设计·内核影子任务](design/kernel-shadow-task.md)、[设计·可重入](design/reentrancy.md) | decided |
 | Q-052 | P1 | 已确定实现用户态可重入，是否要同时实现内核态可重入？ | 设计 | 内核可重入/同步 | 不实现；内核调度器保持关中断 | — | [分析·Q关联](analysis/reentrancy/q-dependencies.md)、[设计·可重入](design/reentrancy.md) | decided |
 | Q-055 | P1 | vDSO 共享代码如何选择用户态/内核态的 IRQ 实现？ | 接口 | IRQ/特权级/共享代码 | 新增 `Irq` interface；中断状态直接使用 `usize`；用户态实现为 no-op，内核态使用架构实现；vtable 选择沿用现有“特权级 + 地址空间”机制，不需要新增选择逻辑 | 阶段 A1/接口 | [interface.rs:72](../src/interface.rs#L72)、[IRQ 接口设计](design/irq-interface.md)、[共享调度器模块代码实现设计](<draft/新版设计/共享调度器模块代码实现设计.md>)、[Q-050](questions.md) | decided |
+| Q-056 | P1 | TrapInfo 引用的任务在 trap 处理完成前如何保证生命周期？ | 设计 | trap/生命周期 | TrapInfo 中的任务在该 trap 处理完成前必须有效；其所属进程表项也不能在仍有引用时清理（或由任务持有进程生命周期引用） | A4/trap | [调度循环设计](design/scheduling-loop/design.md)、[Q-024](questions.md) | decided |
 | Q-002 | P2 | “事件源”接口是否改名？改成什么？ | 接口 | 接口/OS 适配 | 事件源已删除；旧问题关闭 | — | [0003 计划](plans/0003-scheduler-refactor/README.md) | dropped |
 | Q-004 | P2 | 删除 `TrapInfo::new_handler` / `IdleHandler` 后，trap 处理任务和 `SCHEDULER_WAIT_CONTEXT` 如何创建？ | 接口 | trap/初始化 | 不删除；保留 `new_handler` / `IdleHandler` | — | [0003 计划](plans/0003-scheduler-refactor/README.md) | decided |
 | Q-020 | P2 | 内核任务与用户任务的 TCB 是否统一保存？如何保存？ | 设计 | TCB/接口 | 保存在各自地址空间，不统一保存 | — | [数据结构修改·任务](<draft/新版设计/数据结构修改.md#任务>) | decided |
 | Q-023 | P2 | 内核是否访问调度器的 `sources` 字段？`init_except_sources` 的假设是否成立？ | 实现 | 初始化/共享数据 | `Scheduler.sources` 删除；旧问题关闭 | — | [0003 计划](plans/0003-scheduler-refactor/README.md) | dropped |
+| Q-024 | P2 | `trap_wait_queue` 中“用户态任务一定位于当前地址空间”的假设是否成立？ | 实现 | trap/地址空间 | 不再假设：handler 不内部切换 vspace；唤醒未运行 handler 时设置为 K 的 vspace；handler 运行中不修改。中断/普通内核任务可任意 vspace 处理；影子任务 K 的 trap 用 pid 判断，跨 vspace 时新建目标 vspace 任务，handler 只访问内核数据；TrapItem 携带 `is_shadow` 标志 | — | [trap_wait_queue.rs:160](../src/schedule/trap_wait_queue.rs#L160)、[调度循环设计](design/scheduling-loop/design.md)、[Q-056](questions.md) | decided |
 | Q-025 | P2 | `get_stack_type` 用 sp/fp 判断空栈是否正确？如何替换？ | 实现 | 栈/调度循环 | 不再使用 `get_stack_type` 判断栈类型；代码残留由额外步骤清理 | — | [trampoline.rs:11](../src/stack/trampoline.rs#L11)、[0003 额外步骤](plans/0003-scheduler-refactor/README.md) | decided |
 | Q-026 | P2 | `wait_for_runnable_task` 的休眠循环 bug 如何解决？ | 实现 | 多核/休眠 | 与 Q-017 是同一问题，已合并跟踪 | — | [Q-017](questions.md)、[main_loop.rs:378](../src/main_loop.rs#L378) | dropped |
 | Q-031 | P2 | `Task::register_waker` 的语义和所有权是什么？与 `block_and_wake/waker.rs` 如何统一？ | 接口 | 唤醒/接口 | 不需要该接口；协程 `poll` 会自动注入 waker | — | [数据结构修改·任务](<draft/新版设计/数据结构修改.md#任务>)、[waker.rs](../src/block_and_wake/waker.rs) | decided |

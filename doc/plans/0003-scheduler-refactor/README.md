@@ -62,7 +62,8 @@ applies_to:
 
 ### A4：trap 与通信
 
-- Q-024：`trap_wait_queue` 的地址空间假设和影子任务 vspace 设置时机。
+- Q-024 已关闭：handler 不内部切换 vspace；唤醒前设置未运行 handler 的 vspace，运行中不改；TrapItem 携带 `is_shadow` 标志，影子任务按 pid 判断，跨 vspace 新建任务。
+- Q-056 已关闭：TrapInfo 中的任务和所属进程表项在 trap 完成前保持有效。
 - Q-017：IPI 的具体策略；Q-050 已假设跨 CPU 使用 IPI，但实现策略仍待定。
 - Q-022：异步系统调用模块边界。
 - Q-035：`Context::into_user` 的用户栈分配/回收。
@@ -147,7 +148,7 @@ applies_to:
 
 - 当前所在：阶段 A；优先 A1（IRQ interface）和 A2（调度循环重写）。
 - 已关闭的相关 Q：Q-049、Q-050、Q-051、Q-052、Q-053、Q-054、Q-055、Q-007、Q-018、Q-048。
-- 仍 open/leaning：Q-016、Q-017、Q-022、Q-024、Q-032、Q-035、Q-019、Q-028、Q-047。
+- 仍 open/leaning：Q-016、Q-017、Q-022、Q-032、Q-035、Q-019、Q-028、Q-047。
 - 在 A/B 完成前，不更新为 `active`，不写实施步骤。
 
 ## 相关文档

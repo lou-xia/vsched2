@@ -19,8 +19,10 @@ Requirements:
 Examples:
     python3 scripts/export-drawio.py --dry-run
     python3 scripts/export-drawio.py
+    xvfb-run -a python3 scripts/export-drawio.py
     python3 scripts/export-drawio.py --force
     python3 scripts/export-drawio.py --scale 2 --border 10
+    python3 scripts/export-drawio.py --timeout 60
 """
 
 from __future__ import annotations
@@ -28,6 +30,7 @@ from __future__ import annotations
 import argparse
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -80,6 +83,7 @@ def export_one(
     dry_run: bool,
     force: bool,
     xvfb: str | None,
+    timeout: float,
 ) -> str:
     output = source.with_suffix(".png")
     if not force and is_up_to_date(source, output):
@@ -118,13 +122,41 @@ def export_one(
             command = [xvfb, "-a", *command]
 
         print(f"export: {source} -> {output}")
-        result = subprocess.run(command, text=True, capture_output=True)
-        if result.returncode != 0:
-            print(f"  failed (exit {result.returncode})", file=sys.stderr)
-            if result.stdout.strip():
-                print(result.stdout.strip(), file=sys.stderr)
-            if result.stderr.strip():
-                print(result.stderr.strip(), file=sys.stderr)
+        # Use a separate process group so a hung xvfb-run/drawio can be killed
+        # together instead of leaving Xvfb or Electron children behind.
+        process = subprocess.Popen(
+            command,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            start_new_session=(os.name == "posix"),
+        )
+        try:
+            stdout, stderr = process.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            if os.name == "posix":
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            else:
+                process.kill()
+            stdout, stderr = process.communicate()
+            print(
+                f"  failed: timed out after {timeout:g}s; killed process group",
+                file=sys.stderr,
+            )
+            if stdout.strip():
+                print(stdout.strip(), file=sys.stderr)
+            if stderr.strip():
+                print(stderr.strip(), file=sys.stderr)
+            return "failed"
+        if process.returncode != 0:
+            print(f"  failed (exit {process.returncode})", file=sys.stderr)
+            if stdout.strip():
+                print(stdout.strip(), file=sys.stderr)
+            if stderr.strip():
+                print(stderr.strip(), file=sys.stderr)
             return "failed"
         if not tmp.exists() or tmp.stat().st_size == 0:
             print("  failed: no PNG produced", file=sys.stderr)
@@ -146,6 +178,12 @@ def main() -> int:
     )
     parser.add_argument("--scale", default="2", help="export scale (default: 2)")
     parser.add_argument("--border", default="10", help="border width (default: 10)")
+    parser.add_argument(
+        "--timeout",
+        type=float,
+        default=120.0,
+        help="seconds allowed per diagram before killing it (default: 120)",
+    )
     parser.add_argument("--dry-run", action="store_true", help="list files only")
     parser.add_argument(
         "--force",
@@ -154,6 +192,8 @@ def main() -> int:
     )
     args = parser.parse_args()
 
+    if args.timeout <= 0:
+        parser.error("--timeout must be positive")
     root = args.root.resolve()
     if not root.is_dir():
         parser.error(f"not a directory: {root}")
@@ -197,6 +237,7 @@ def main() -> int:
             dry_run=args.dry_run,
             force=args.force,
             xvfb=xvfb,
+            timeout=args.timeout,
         )
         counts[status] += 1
         if status == "failed":

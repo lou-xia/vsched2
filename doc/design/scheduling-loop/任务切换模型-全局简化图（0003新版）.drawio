@@ -1,9 +1,15 @@
 <mxfile host="65bd71144e" scale="2" border="10">
     <diagram id="a-OdUvmpz-IcL7tVHT11" name="第 1 页">
-        <mxGraphModel dx="2042" dy="1162" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="827" pageHeight="1169" math="0" shadow="0">
+        <mxGraphModel dx="1516" dy="711" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="827" pageHeight="1169" math="0" shadow="0">
             <root>
                 <mxCell id="0"/>
                 <mxCell id="1" parent="0"/>
+                <mxCell id="5cXgvNySV33GRutBqEkJ-7" parent="1" style="rounded=0;whiteSpace=wrap;html=1;dashed=1;" value="" vertex="1">
+                    <mxGeometry height="160" width="160" x="580" y="140" as="geometry"/>
+                </mxCell>
+                <mxCell id="5cXgvNySV33GRutBqEkJ-6" parent="1" style="rounded=0;whiteSpace=wrap;html=1;dashed=1;" value="" vertex="1">
+                    <mxGeometry height="160" width="160" x="380" y="140" as="geometry"/>
+                </mxCell>
                 <mxCell id="I-UriwZW17ObgQ2v_SdD-80" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="" vertex="1">
                     <mxGeometry height="80" width="160" x="580" y="340" as="geometry"/>
                 </mxCell>
@@ -137,11 +143,11 @@
                     <mxGeometry relative="1" as="geometry"/>
                 </mxCell>
                 <mxCell id="I-UriwZW17ObgQ2v_SdD-41" edge="1" parent="1" source="I-UriwZW17ObgQ2v_SdD-34" style="edgeStyle=orthogonalEdgeStyle;html=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fillColor=#f8cecc;strokeColor=#b85450;" target="I-UriwZW17ObgQ2v_SdD-2">
-                    <mxGeometry relative="1" x="-0.0429" as="geometry">
+                    <mxGeometry relative="1" x="-0.078" as="geometry">
                         <Array as="points">
                             <mxPoint x="880" y="1200"/>
-                            <mxPoint x="880" y="120"/>
-                            <mxPoint x="260" y="120"/>
+                            <mxPoint x="880" y="80"/>
+                            <mxPoint x="260" y="80"/>
                         </Array>
                     </mxGeometry>
                 </mxCell>
@@ -263,10 +269,10 @@
                     <mxGeometry height="40" width="120" x="600" y="360" as="geometry"/>
                 </mxCell>
                 <mxCell id="I-UriwZW17ObgQ2v_SdD-84" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;" value="run_task&lt;div&gt;（协程运行后半段）&lt;/div&gt;" vertex="1">
-                    <mxGeometry height="40" width="160" x="580" y="300" as="geometry"/>
+                    <mxGeometry height="40" width="110" x="660" y="420" as="geometry"/>
                 </mxCell>
                 <mxCell id="I-UriwZW17ObgQ2v_SdD-85" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;" value="thread_entry" vertex="1">
-                    <mxGeometry height="30" width="160" x="380" y="310" as="geometry"/>
+                    <mxGeometry height="30" width="90" x="460" y="500" as="geometry"/>
                 </mxCell>
                 <mxCell id="I-UriwZW17ObgQ2v_SdD-86" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;" value="2" vertex="1">
                     <mxGeometry height="30" width="60" x="160" y="450" as="geometry"/>
@@ -306,6 +312,36 @@
                 </mxCell>
                 <mxCell id="I-UriwZW17ObgQ2v_SdD-101" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;" value="协程" vertex="1">
                     <mxGeometry height="30" width="60" x="400" y="1600" as="geometry"/>
+                </mxCell>
+                <mxCell id="5cXgvNySV33GRutBqEkJ-9" edge="1" parent="1" source="5cXgvNySV33GRutBqEkJ-1" style="edgeStyle=none;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;dashed=1;" target="I-UriwZW17ObgQ2v_SdD-76">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="5cXgvNySV33GRutBqEkJ-1" parent="1" style="rounded=0;whiteSpace=wrap;html=1;dashed=1;" value="保存线程上下文" vertex="1">
+                    <mxGeometry height="40" width="120" x="400" y="240" as="geometry"/>
+                </mxCell>
+                <mxCell id="5cXgvNySV33GRutBqEkJ-8" edge="1" parent="1" source="5cXgvNySV33GRutBqEkJ-2" style="edgeStyle=none;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;dashed=1;" target="5cXgvNySV33GRutBqEkJ-1">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="5cXgvNySV33GRutBqEkJ-2" parent="1" style="rounded=0;whiteSpace=wrap;html=1;dashed=1;" value="设置Action" vertex="1">
+                    <mxGeometry height="40" width="120" x="400" y="160" as="geometry"/>
+                </mxCell>
+                <mxCell id="5cXgvNySV33GRutBqEkJ-11" edge="1" parent="1" source="5cXgvNySV33GRutBqEkJ-3" style="edgeStyle=none;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;dashed=1;" target="I-UriwZW17ObgQ2v_SdD-78">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="5cXgvNySV33GRutBqEkJ-3" parent="1" style="rounded=0;whiteSpace=wrap;html=1;dashed=1;" value="保存协程上下文" vertex="1">
+                    <mxGeometry height="40" width="120" x="600" y="240" as="geometry"/>
+                </mxCell>
+                <mxCell id="5cXgvNySV33GRutBqEkJ-10" edge="1" parent="1" source="5cXgvNySV33GRutBqEkJ-5" style="edgeStyle=none;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;dashed=1;" target="5cXgvNySV33GRutBqEkJ-3">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="5cXgvNySV33GRutBqEkJ-5" parent="1" style="rounded=0;whiteSpace=wrap;html=1;dashed=1;" value="设置Action" vertex="1">
+                    <mxGeometry height="40" width="120" x="600" y="160" as="geometry"/>
+                </mxCell>
+                <mxCell id="5cXgvNySV33GRutBqEkJ-12" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;" value="线程入口&lt;div&gt;（OS约定）&lt;/div&gt;" vertex="1">
+                    <mxGeometry height="30" width="90" x="413" y="100" as="geometry"/>
+                </mxCell>
+                <mxCell id="5cXgvNySV33GRutBqEkJ-13" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;" value="协程入口&lt;div&gt;（OS约定）&lt;/div&gt;" vertex="1">
+                    <mxGeometry height="30" width="90" x="615" y="100" as="geometry"/>
                 </mxCell>
             </root>
         </mxGraphModel>

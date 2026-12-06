@@ -1,6 +1,6 @@
 <mxfile host="65bd71144e">
     <diagram id="MIybZwRGb7yIWU5H2w-0" name="第 1 页">
-        <mxGraphModel dx="903" dy="2032" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="827" pageHeight="1169" math="0" shadow="0">
+        <mxGraphModel dx="911" dy="1723" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="827" pageHeight="1169" math="0" shadow="0">
             <root>
                 <mxCell id="0"/>
                 <mxCell id="1" parent="0"/>
@@ -22,7 +22,7 @@
                         </Array>
                     </mxGeometry>
                 </mxCell>
-                <mxCell id="JGzZZhs-gON8Vyd_3LQC-5" edge="1" parent="1" source="BvXoADBSuLdxIW1oLsRV-2" style="edgeStyle=orthogonalEdgeStyle;html=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fillColor=#f8cecc;strokeColor=#b85450;" target="JGzZZhs-gON8Vyd_3LQC-4">
+                <mxCell id="JGzZZhs-gON8Vyd_3LQC-5" edge="1" parent="1" source="UWok5fOtP7Kwo9S3PV5T-1" style="edgeStyle=orthogonalEdgeStyle;html=1;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fillColor=#f8cecc;strokeColor=#b85450;exitX=0.5;exitY=1;exitDx=0;exitDy=0;" target="JGzZZhs-gON8Vyd_3LQC-4">
                     <mxGeometry relative="1" as="geometry"/>
                 </mxCell>
                 <mxCell id="BvXoADBSuLdxIW1oLsRV-2" parent="1" style="rhombus;whiteSpace=wrap;html=1;shapeInside=1;fillColor=#f8cecc;strokeColor=#b85450;" value="影子任务&lt;div&gt;TaskState&lt;/div&gt;" vertex="1">
@@ -148,7 +148,7 @@
                 <mxCell id="JGzZZhs-gON8Vyd_3LQC-3" edge="1" parent="1" source="JGzZZhs-gON8Vyd_3LQC-1" style="edgeStyle=none;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="BvXoADBSuLdxIW1oLsRV-13">
                     <mxGeometry relative="1" as="geometry"/>
                 </mxCell>
-                <mxCell id="JGzZZhs-gON8Vyd_3LQC-1" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="（可能有）&lt;div&gt;切换地址空间&lt;/div&gt;" vertex="1">
+                <mxCell id="JGzZZhs-gON8Vyd_3LQC-1" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="（可能有）&lt;div&gt;切换地址空间并更新CURRENT_VSPACE&lt;/div&gt;" vertex="1">
                     <mxGeometry height="40" width="120" x="200" y="960" as="geometry"/>
                 </mxCell>
                 <mxCell id="JGzZZhs-gON8Vyd_3LQC-4" parent="1" style="rounded=0;whiteSpace=wrap;html=1;dashed=1;" value="run_shadow_task" vertex="1">
@@ -159,6 +159,15 @@
                 </mxCell>
                 <mxCell id="GAL9N_nVKO5fkol6LYee-1" parent="1" style="rounded=0;whiteSpace=wrap;html=1;dashed=1;" value="thread_entry/&lt;div&gt;run_coroutine/&lt;/div&gt;&lt;div&gt;trap_entry&lt;/div&gt;" vertex="1">
                     <mxGeometry height="40" width="120" x="200" y="-40" as="geometry"/>
+                </mxCell>
+                <mxCell id="UWok5fOtP7Kwo9S3PV5T-2" edge="1" parent="1" source="BvXoADBSuLdxIW1oLsRV-2" style="edgeStyle=orthogonalEdgeStyle;html=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;fillColor=#f8cecc;strokeColor=#b85450;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="UWok5fOtP7Kwo9S3PV5T-1" value="">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint x="320" y="160" as="sourcePoint"/>
+                        <mxPoint x="580" y="1120" as="targetPoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="UWok5fOtP7Kwo9S3PV5T-1" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" value="CURRENT_TASK=影子任务" vertex="1">
+                    <mxGeometry height="40" width="120" x="520" y="1040" as="geometry"/>
                 </mxCell>
             </root>
         </mxGraphModel>

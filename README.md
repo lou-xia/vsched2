@@ -49,7 +49,7 @@ CPU_NUM=4 cargo run
 - [doc/maintenance.md](doc/maintenance.md)：改完代码/文档后要更新什么。
 - [doc/questions.md](doc/questions.md)：未决问题台账。
 - [doc/plans/README.md](doc/plans/README.md)：计划索引。
-- [scripts/export-drawio.py](scripts/export-drawio.py)：批量导出 `doc/` 下的 `.drawio` 为同名 `.png`。需要 Draw.io Desktop 提供的 `drawio` CLI；无显示环境还需 `xvfb-run`。`--dry-run` 只预览，`--force` 强制全部导出，默认 `-s 2 -b 10`。
+- [scripts/export-drawio.py](scripts/export-drawio.py)：批量导出 `doc/` 下的 `.drawio` 为同名 `.png`。需要 Draw.io Desktop 提供的 `drawio` CLI；无显示环境还需 `xvfb-run`。`--dry-run` 只预览，`--force` 强制全部导出，默认 `-s 2 -b 10`。用例见脚本内注释。
 - [scripts/check-drawio-png.py](scripts/check-drawio-png.py)：检查 staged 的 `.drawio` 修改是否同时提交了同名 `.png`；不需要 drawio CLI。
 
 第一次读建议从 [doc/README.md](doc/README.md) 的“现在（迁移前）”路径开始。

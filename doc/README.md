@@ -113,7 +113,7 @@ vsched2/
     │   ├── user-interrupt-context.md  # existing：用户态任务中断上下文
     │   ├── cross-process-wake.md # existing：跨进程唤醒
     │   ├── communication.md      # existing：事件源/接收队列通信方案
-    │   ├── task-model.md         # 任务/线程/协程/任务树/上下文类型
+    │   ├── task-model/           # 任务/线程/协程/任务树/上下文类型（README + 状态图）
     │   ├── os-boundary.md        # OS 与调度模块各自负责什么
     │   ├── scheduler.md          # 事件源/优先级/perCPU/共享
     │   ├── scheduling-loop/       # existing：调度循环设计（design.md + 图）

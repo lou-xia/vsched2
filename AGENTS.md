@@ -51,7 +51,7 @@ vsched2 是 Rust `no_std` 的可移植任务调度模块：通过 vDSO 在内核
 - 仓库内没有自动测试；改动后至少说明验证方式（编译、场景走查、外部测例）。
 - 提交前检查链接、锚点、裸 TODO、`verified_at`。
   - 链接/锚点检查：`python3 scripts/check-doc-links.py`。
-  - drawio 图导出：`python3 scripts/export-drawio.py`；`--dry-run` 预览，`--force` 强制全部导出。需要 Draw.io Desktop CLI，无显示环境还需 `xvfb-run`。
+  - drawio 图导出：`python3 scripts/export-drawio.py`；`--dry-run` 预览，`--force` 强制全部导出。需要 Draw.io Desktop CLI，无显示环境还需 `xvfb-run`。用例见脚本内注释。
   - drawio PNG 同步：`python3 scripts/check-drawio-png.py`（检查 staged 的 `.drawio` 是否有同名 `.png` 变更）。
 
 ## 待建文档

@@ -68,11 +68,11 @@
 | ID | 优先级 | 问题 | 类型 | 影响 | 现状/倾向 | 阻塞谁 | 详见 | 状态 |
 |---|---|---|---|---|---|---|---|---|
 | Q-005 | P0 | 任务进入/离开事件源、就绪队列、阻塞队列的时机？入队/出队与状态修改的先后？ | 设计 | 队列/状态 | 已在最新流程图中确认 | — | [调度循环设计图索引](design/scheduling-loop/README.md)、[设计·调度循环](design/scheduling-loop/design.md) | decided |
-| Q-006 | P0 | 调度模块的加锁/释放锁时机、锁序，以及开关中断的时机/范围？哪些锁允许在用户态持有？ | 并发 | 锁/IRQ/可重入 | 以最新流程图为 timing：协程开关中断在调度循环内，线程在调度循环外的任务操作接口；调度器内现有锁均允许用户态持有 | — | [调度循环设计图索引](design/scheduling-loop/README.md)、[<方案2流程图>](<archive/2.清晰调度器边界修改/任务及其状态变化流程图（新版，方案2）.drawio>) | decided |
+| Q-006 | P0 | 调度模块的加锁/释放锁时机、锁序，以及开关中断的时机/范围？哪些锁允许在用户态持有？ | 并发 | 锁/IRQ/可重入 | 以最新流程图为 timing：协程开关中断在调度循环内，线程在调度循环外的任务操作接口；调度器内现有锁均允许用户态持有 | — | [调度循环设计图索引](design/scheduling-loop/README.md)、[<方案2流程图>](<design/task-model/任务及其状态变化流程图（新版，方案2）.drawio>) | decided |
 | Q-007 | P0 | 内核恢复无法在用户态恢复的任务（中断上下文）的路径？状态更新与任务所有权如何保证？ | 设计 | 中断上下文/所有权 | 使用影子任务；路径由新版图确定；K 的 TaskState 按 Blocked→Ready→Running 维护；所有权在内核态 per-CPU 全局变量 | — | [设计·内核影子任务](design/kernel-shadow-task.md)、[D-004](decisions/0004-kernel-shadow-task.md)、[kschedule 图](<design/scheduling-loop/任务切换模型-kschedule（0003新版）.drawio>) | decided |
 | Q-029 | P0 | `trap_handler` 是否与调度代码合并？ | 设计 | trap/调度循环 | 不合并；handler 独立，简单 trap 内联，复杂才建任务 | — | [0003 计划](plans/0003-scheduler-refactor/README.md) | decided |
 | Q-030 | P0 | `TrapInfo` 在 trap 入口还是 `trap_handler` 中入队？ | 设计 | trap 队列/职责 | 在 trap 入口入队 | — | [0003 计划](plans/0003-scheduler-refactor/README.md) | decided |
-| Q-001 | P1 | `TaskState::Blocking` 能否删除？删除后如何避免“已入阻塞队列但未保存上下文”的竞态？ | 设计 | 状态机/接口 | 已在“清晰调度器边界修改”中删除 Blocking；代码残留由额外步骤清理 | — | [方案2流程图](<archive/2.清晰调度器边界修改/任务及其状态变化流程图（新版，方案2）.drawio>) | decided |
+| Q-001 | P1 | `TaskState::Blocking` 能否删除？删除后如何避免“已入阻塞队列但未保存上下文”的竞态？ | 设计 | 状态机/接口 | 已在“清晰调度器边界修改”中删除 Blocking；代码残留由额外步骤清理 | — | [方案2流程图](<design/task-model/任务及其状态变化流程图（新版，方案2）.drawio>) | decided |
 | Q-008 | P1 | 可重入判定标准的 P3/P4 是什么？ | 设计 | 可重入评审 | P3/P4 没有内容，删除 | — | [可重入·判定标准](<draft/可重入分析/调度器可重入设计文档.md#状态一致判定标准>) | dropped |
 | Q-009 | P1 | 上下文栈的结构、同步、容量、恢复顺序？恢复时的拷贝能否优化掉？ | 设计 | 上下文栈/可重入 | 使用影子任务后不再需要上下文栈 | — | [设计·内核影子任务](design/kernel-shadow-task.md) | dropped |
 | Q-010 | P1 | 任务状态是否作为上下文的一部分，随嵌套现场保存/恢复？ | 设计 | 状态覆盖 | 使用影子任务后不再需要嵌套现场 | — | [设计·内核影子任务](design/kernel-shadow-task.md) | dropped |
@@ -87,7 +87,7 @@
 | Q-039 | P1 | 阶段 A/B 能否阻止“中断→线程/中断”非法路径？是否必须在 trap 通信设计中让中断处理不再走调度？ | 设计 | trap/阶段 A4 | 新 trap 机制保证中断后一定运行 trap_handler | — | [0003 计划](plans/0003-scheduler-refactor/README.md) | decided |
 | Q-041 | P1 | 如何实现跨进程唤醒用户任务，并让唤醒携带数据？ | 设计 | 跨进程唤醒/IPC | 数据随接收队列传递；接收方调度器搬入就绪队列时通过 `Task` 接口写入 TCB；发送方不能调用目标进程的 Task 接口 | — | [D-005](decisions/0005-receive-queue-priority-and-tcb-data.md)、[设计·跨进程唤醒](design/cross-process-wake.md) | decided |
 | Q-042 | P1 | 同步系统调用与异步系统调用是否共用 TrapInfo 发送队列？ | 设计 | trap 队列/优先级 | 不共用；两条独立队列；`trap_handler` 优先同步 trap，再异步系统调用；影子任务恢复前仍需同步 trap 队列 | — | [设计·通信](design/communication.md#同步-trap-与异步系统调用) | decided |
-| Q-043 | P1 | 一对一接收方用 `SchedAction::JustBlock` 等待发送方时，如何避免丢失唤醒？ | 并发 | 唤醒/所有权 | 改用 Future 阻塞流程；接收队列任务按唤醒流程，未阻塞只改 action 为 `Yield` | — | [设计·通信·一对一](design/communication.md#接收方无批处理要求一对一)、[方案2流程图](<archive/2.清晰调度器边界修改/任务及其状态变化流程图（新版，方案2）.drawio>) | decided |
+| Q-043 | P1 | 一对一接收方用 `SchedAction::JustBlock` 等待发送方时，如何避免丢失唤醒？ | 并发 | 唤醒/所有权 | 改用 Future 阻塞流程；接收队列任务按唤醒流程，未阻塞只改 action 为 `Yield` | — | [设计·通信·一对一](design/communication.md#接收方无批处理要求一对一)、[方案2流程图](<design/task-model/任务及其状态变化流程图（新版，方案2）.drawio>) | decided |
 | Q-044 | P1 | 接收方进程没有在线任务或优先级低时，接收队列如何搬运任务并更新进程优先级？ | 设计 | 优先级/接收队列 | 接收队列自身计算优先级，唤醒方可更新；任务全部搬入就绪队列时接收队列优先级重置为最低；内核同时计入接收队列与就绪队列优先级 | — | [D-005](decisions/0005-receive-queue-priority-and-tcb-data.md)、[设计·跨进程唤醒](design/cross-process-wake.md) | decided |
 | Q-045 | P1 | 批处理接收方任务如何公布自身任务指针？ | 接口 | 指针/所有权 | 不再单独公布；VVAR 共享阻塞队列 + 信号量，发送唤醒后放入接收队列 | — | [设计·通信·批处理](design/communication.md#接收方有批处理要求多对一) | decided |
 | Q-046 | P1 | 如何判断批处理接收方任务不在线，并与唤醒同步以避免丢失/重复唤醒？ | 并发 | 离线检测/唤醒 | 由共享阻塞队列信号量同步；发送唤醒、处理递减、0/负阻塞 | — | [设计·通信·批处理](design/communication.md#接收方有批处理要求多对一) | decided |

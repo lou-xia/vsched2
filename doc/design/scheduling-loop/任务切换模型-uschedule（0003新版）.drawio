@@ -1,6 +1,6 @@
 <mxfile host="65bd71144e">
     <diagram id="MIybZwRGb7yIWU5H2w-0" name="第 1 页">
-        <mxGraphModel dx="832" dy="1577" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="827" pageHeight="1169" math="0" shadow="0">
+        <mxGraphModel dx="792" dy="1985" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="827" pageHeight="1169" math="0" shadow="0">
             <root>
                 <mxCell id="0"/>
                 <mxCell id="1" parent="0"/>
@@ -95,8 +95,8 @@
                         <mxPoint x="721" y="220" as="targetPoint"/>
                     </mxGeometry>
                 </mxCell>
-                <mxCell id="BvXoADBSuLdxIW1oLsRV-74" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;" value="进程选择阶段" vertex="1">
-                    <mxGeometry height="30" width="90" x="630" y="220" as="geometry"/>
+                <mxCell id="BvXoADBSuLdxIW1oLsRV-74" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;" value="进程切换决策阶段" vertex="1">
+                    <mxGeometry height="30" width="110" x="610" y="220" as="geometry"/>
                 </mxCell>
                 <mxCell id="BvXoADBSuLdxIW1oLsRV-76" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;" value="任务选择阶段" vertex="1">
                     <mxGeometry height="30" width="90" x="629" y="660" as="geometry"/>
@@ -104,8 +104,8 @@
                 <mxCell id="gwaZzB6Let1PQVTBzila-5" edge="1" parent="1" source="gwaZzB6Let1PQVTBzila-2" style="edgeStyle=none;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="gwaZzB6Let1PQVTBzila-3">
                     <mxGeometry relative="1" as="geometry"/>
                 </mxCell>
-                <mxCell id="gwaZzB6Let1PQVTBzila-2" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="将接收队列的任务&lt;div&gt;迁移到就绪队列&lt;span style=&quot;color: rgb(63, 63, 63); background-color: transparent;&quot;&gt;，&lt;/span&gt;&lt;/div&gt;&lt;div&gt;&lt;span style=&quot;color: rgb(63, 63, 63); background-color: transparent;&quot;&gt;并将数据写入TCB&lt;/span&gt;&lt;/div&gt;" vertex="1">
-                    <mxGeometry height="40" width="120" x="200" as="geometry"/>
+                <mxCell id="gwaZzB6Let1PQVTBzila-2" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="将接收队列的任务&lt;div&gt;迁移到就绪队列&lt;span style=&quot;color: rgb(63, 63, 63); background-color: transparent;&quot;&gt;，&lt;/span&gt;&lt;/div&gt;&lt;div&gt;设置Ready状态，&lt;/div&gt;&lt;div&gt;&lt;span style=&quot;color: rgb(63, 63, 63); background-color: transparent;&quot;&gt;并将数据写入TCB&lt;/span&gt;&lt;/div&gt;" vertex="1">
+                    <mxGeometry height="80" width="120" x="199" y="-40" as="geometry"/>
                 </mxCell>
                 <mxCell id="gwaZzB6Let1PQVTBzila-4" edge="1" parent="1" source="gwaZzB6Let1PQVTBzila-3" style="edgeStyle=none;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="BvXoADBSuLdxIW1oLsRV-4">
                     <mxGeometry relative="1" as="geometry"/>
@@ -123,7 +123,7 @@
                     <mxGeometry relative="1" as="geometry"/>
                 </mxCell>
                 <mxCell id="gwaZzB6Let1PQVTBzila-15" parent="1" style="rounded=0;whiteSpace=wrap;html=1;dashed=1;" value="thread_entry/&lt;div&gt;run_coroutine/&lt;/div&gt;" vertex="1">
-                    <mxGeometry height="40" width="120" x="200" y="-80" as="geometry"/>
+                    <mxGeometry height="40" width="120" x="200" y="-120" as="geometry"/>
                 </mxCell>
                 <mxCell id="gwaZzB6Let1PQVTBzila-18" edge="1" parent="1" source="gwaZzB6Let1PQVTBzila-17" style="edgeStyle=orthogonalEdgeStyle;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fillColor=#f8cecc;strokeColor=#b85450;" target="BvXoADBSuLdxIW1oLsRV-11">
                     <mxGeometry relative="1" x="0.0002" as="geometry">
@@ -134,7 +134,7 @@
                     </mxGeometry>
                 </mxCell>
                 <mxCell id="gwaZzB6Let1PQVTBzila-17" parent="1" style="rounded=0;whiteSpace=wrap;html=1;dashed=1;fillColor=#f8cecc;strokeColor=#b85450;" value="kschedule" vertex="1">
-                    <mxGeometry height="40" width="120" x="40" y="-80" as="geometry"/>
+                    <mxGeometry height="40" width="120" x="40" y="-120" as="geometry"/>
                 </mxCell>
             </root>
         </mxGraphModel>

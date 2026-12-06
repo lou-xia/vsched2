@@ -121,7 +121,7 @@ applies_to:
    3. `Blocked` && 不带 `block_queue_id`：本步骤无操作；
    4. `Exited`：释放任务；
    5. 其它状态：报错退出。
-3. 按 `IN_KERNEL` 选择进入`kschedule`或`uschedule`。
+2. 按 `IN_KERNEL` 选择进入`kschedule`或`uschedule`。
 
 ### [`kschedule`](任务切换模型-kschedule（0003新版）.png)
 
@@ -220,11 +220,11 @@ applies_to:
 
 1. 若核心数>1：切换到空栈；
 2. `SchedAction`设为`JustBlock`，根据原 `SchedAction`判断（JustBlock/Exit/Yield/Block）：
-   2. `Action == Exit`：状态设为`Exited`；
-   3. `Action == Yield`：状态设为`Ready`
-   4. `Action == Block`：状态设为`Blocked`，且在调用`push_prev_task`时传入阻塞队列id；
-   5. `Action == JustBlock`：报错退出。
-4. 进入 `push_prev_task`。
+   1. `Action == Exit`：状态设为`Exited`；
+   2. `Action == Yield`：状态设为`Ready`
+   3. `Action == Block`：状态设为`Blocked`，且在调用`push_prev_task`时传入阻塞队列id；
+   4. `Action == JustBlock`：报错退出。
+3. 进入 `push_prev_task`。
 
 ## 调度路径
 

@@ -103,7 +103,7 @@ applies_to:
 - 草稿里**已经落地**的主要是：`SchedAction`、合并 `ktrap_entry`/`utrap_entry`、TrapInfo 在入口后入队、`pid`/`is_kernel` 分开。
 - **部分落地**：取消通用保存上下文接口、`trap_entry` 补充预保存栈、`TrapWaitQueue` 缓存 trap、`IdleHandler`（类型已删、字段还在）、`into_user` 用户栈管理。
 - **未实现且影响接口的**：删除 `Blocking`、`set_state` 只读化、`context_type`、`register_waker`、`resched`/`restore_context` 改名、`dealloc` 清理、事件源改名/职责扩展、删除 `new_handler`。
-- **未实现或待定的设计项**：`trap_handler` 合并、内核/用户 TCB 统一、上下文容器、事件源动态创建、`sources` 活跃标志、VVAR 优先级收敛（Q-038）、`into_user` 用户栈回收。
+- **未实现或待定的设计项**：`trap_handler` 合并、内核/用户 TCB 统一、上下文容器、事件源动态创建、`sources` 活跃标志、VVAR 优先级收敛（Q-038 已关闭）、`into_user` 用户栈回收。
 - **阶段 A5（可重入）**：全部未实现；上面的 Task 接口项是它的前置或后续切片。
 
 ## 产生的 Q
@@ -112,7 +112,7 @@ applies_to:
 
 - `Q-001`（已关闭）：`Blocking` 已删除，代码残留由额外步骤清理。
 - `Q-002`（已关闭）：事件源删除。
-- `Q-003`：Task 接口收窄/改名。
+- `Q-003`（已关闭）：不需要 Task 接口收窄/改名。
 - `Q-004`（已关闭）：不删除 `new_handler`/`IdleHandler`。
 - `Q-008`–`Q-014`（已关闭）：可重入判定/上下文/交接/锁；`Q-015` 已关闭（per-CPU 空闲栈池）。
 - `Q-020`（已关闭）：保存在各自地址空间，不统一保存。
@@ -126,7 +126,7 @@ applies_to:
 - `Q-035`：`Context::into_user` 的用户栈分配/回收接口是否要进入 `Context` trait。
 - `Q-036`（已关闭）：合并到 Q-016。
 - `Q-037`（已关闭）：`sources` 删除，活跃标志不再需要。
-- `Q-038`：VVAR 只共享最高优先级、进程选择在内核；原问题是是否需要全局最高优先级字段。
+- `Q-038`（已关闭）：VVAR 只共享最高优先级、进程选择在内核；优先级更新时机已在新调度循环中考虑。
 - `Q-039`（已关闭）：新 trap 机制保证中断后一定运行 `trap_handler`。
 - `Q-040`（已关闭）：影子任务设计下不再出现该路径。
 - `Q-041`（已关闭）：消息数据通过 `Task`/TCB 携带；设计见 `design/cross-process-wake.md`，选型见 D-005。

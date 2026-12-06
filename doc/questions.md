@@ -19,7 +19,6 @@
 
 | ID | 优先级 | 问题 | 类型 | 影响 | 现状/倾向 | 阻塞谁 | 详见 | 状态 |
 |---|---|---|---|---|---|---|---|---|
-| Q-003 | P1 | 任务接口是否按 `数据结构修改` 收窄/改名（`set_state`、`is_coroutine`、`resched`、`restore_context`）？ | 接口 | `Task` trait/OS 适配 | 有提案，未拍板 | 接口 | [数据结构修改·任务](<draft/新版设计/数据结构修改.md#任务>) | leaning |
 | Q-032 | P2 | `Task::dealloc` 需要补充哪些 action、出队和锁清理？ | 实现 | 生命周期/清理 | `dealloc` 无 action 参数；清理依赖调用点 | 生命周期 | [数据结构修改·任务](<draft/新版设计/数据结构修改.md#任务>)、[interface.rs:82](../src/interface.rs#L82) | open |
 
 ### 接口与模块边界
@@ -50,7 +49,6 @@
 
 | ID | 优先级 | 问题 | 类型 | 影响 | 现状/倾向 | 阻塞谁 | 详见 | 状态 |
 |---|---|---|---|---|---|---|---|---|
-| Q-038 | P1 | VVAR 中进程优先级如何收敛为仅最高优先级？进程选择如何统一到内核？ | 设计 | 优先级/共享数据 | 方向已定：仅共享最高优先级、内核选择进程；细节待 A3 | 调度器 | [0003 A2](plans/0003-scheduler-refactor/README.md#a2调度循环设计重写)、[process_info.rs:32](../src/schedule/process_info.rs#L32) | leaning |
 | Q-019 | P3 | `KERNEL_SCHEDULER` / `KERNEL_STACKS` 是否还需要放在 VVAR？能否直接用 `USER_SCHEDULER` / `STACK_HANDLER`？ | 实现 | 共享数据/初始化 | 计划改为私有数据 | Phase 2 | [可重入·共享数据](<draft/可重入分析/调度器可重入设计文档.md#空间维度共享数据列表>) | leaning |
 | Q-028 | P3 | `user_init` 中“用户态不需要初始化 `CURRENT_TASK`/`IN_KERNEL`/`STACK_HANDLER`/`CURRENT_VSPACE`”是否成立？ | 实现 | 初始化 | 存疑 | 初始化 | [api.rs:267](../src/api.rs#L267) | open |
 | Q-047 | P3 | 删除事件源后，是否可简化进程的初始化过程，合并`process_init`和`user_init`？ | 实现 | 初始化 | 存疑 | 初始化 | [api.rs:153](../src/api.rs#L153)、[api.rs:258](../src/api.rs#L258) | open |
@@ -73,6 +71,7 @@
 | Q-029 | P0 | `trap_handler` 是否与调度代码合并？ | 设计 | trap/调度循环 | 不合并；handler 独立，简单 trap 内联，复杂才建任务 | — | [0003 计划](plans/0003-scheduler-refactor/README.md) | decided |
 | Q-030 | P0 | `TrapInfo` 在 trap 入口还是 `trap_handler` 中入队？ | 设计 | trap 队列/职责 | 在 trap 入口入队 | — | [0003 计划](plans/0003-scheduler-refactor/README.md) | decided |
 | Q-001 | P1 | `TaskState::Blocking` 能否删除？删除后如何避免“已入阻塞队列但未保存上下文”的竞态？ | 设计 | 状态机/接口 | 已在“清晰调度器边界修改”中删除 Blocking；代码残留由额外步骤清理 | — | [方案2流程图](<design/task-model/任务及其状态变化流程图（新版，方案2）.drawio>) | decided |
+| Q-003 | P1 | 任务接口是否按 `数据结构修改` 收窄/改名（`set_state`、`is_coroutine`、`resched`、`restore_context`）？ | 接口 | `Task` trait/OS 适配 | 不需要；保持现有 `Task` 接口，不按草案收窄/改名 | — | [数据结构修改·任务](<draft/新版设计/数据结构修改.md#任务>) | dropped |
 | Q-008 | P1 | 可重入判定标准的 P3/P4 是什么？ | 设计 | 可重入评审 | P3/P4 没有内容，删除 | — | [可重入·判定标准](<draft/可重入分析/调度器可重入设计文档.md#状态一致判定标准>) | dropped |
 | Q-009 | P1 | 上下文栈的结构、同步、容量、恢复顺序？恢复时的拷贝能否优化掉？ | 设计 | 上下文栈/可重入 | 使用影子任务后不再需要上下文栈 | — | [设计·内核影子任务](design/kernel-shadow-task.md) | dropped |
 | Q-010 | P1 | 任务状态是否作为上下文的一部分，随嵌套现场保存/恢复？ | 设计 | 状态覆盖 | 使用影子任务后不再需要嵌套现场 | — | [设计·内核影子任务](design/kernel-shadow-task.md) | dropped |
@@ -84,6 +83,7 @@
 | Q-018 | P1 | 实现可重入后，`SCHEDULER_WAIT_CONTEXT` 是否可删除/优化？ | 设计 | 等待上下文 | 不使用 `SCHEDULER_WAIT_CONTEXT`；内核调度器内部仍关中断；核心闲时等待改由 idle 任务实现 | — | [设计·可重入](design/reentrancy.md)、[设计·内核影子任务](design/kernel-shadow-task.md) | decided |
 | Q-027 | P1 | `main_loop` 中栈切换是否影响函数返回？如何验证？ | 实现 | 栈/切换 | 已通过过去的执行验证，不影响 | — | [main_loop.rs:641](../src/main_loop.rs#L641) | decided |
 | Q-036 | P1 | 空栈进入调度模块是否必须？多核同步如何解决？非空栈路径也有同一栈被调度器/其它核心线程同时使用的风险。 | 设计 | 多核/栈 | 合并到 Q-016；不再单独跟踪 | — | [Q-016](questions.md) | dropped |
+| Q-038 | P1 | VVAR 中进程优先级如何收敛为仅最高优先级？进程选择如何统一到内核？ | 设计 | 优先级/共享数据 | 已在新版调度循环中考虑；优先级更新时机和进程选择细节见设计 | — | [调度循环设计](design/scheduling-loop/design.md)、[0003 A2](plans/0003-scheduler-refactor/README.md#a2调度循环设计重写)、[process_info.rs:32](../src/schedule/process_info.rs#L32) | decided |
 | Q-039 | P1 | 阶段 A/B 能否阻止“中断→线程/中断”非法路径？是否必须在 trap 通信设计中让中断处理不再走调度？ | 设计 | trap/阶段 A4 | 新 trap 机制保证中断后一定运行 trap_handler | — | [0003 计划](plans/0003-scheduler-refactor/README.md) | decided |
 | Q-041 | P1 | 如何实现跨进程唤醒用户任务，并让唤醒携带数据？ | 设计 | 跨进程唤醒/IPC | 数据随接收队列传递；接收方调度器搬入就绪队列时通过 `Task` 接口写入 TCB；发送方不能调用目标进程的 Task 接口 | — | [D-005](decisions/0005-receive-queue-priority-and-tcb-data.md)、[设计·跨进程唤醒](design/cross-process-wake.md) | decided |
 | Q-042 | P1 | 同步系统调用与异步系统调用是否共用 TrapInfo 发送队列？ | 设计 | trap 队列/优先级 | 不共用；两条独立队列；`trap_handler` 优先同步 trap，再异步系统调用；影子任务恢复前仍需同步 trap 队列 | — | [设计·通信](design/communication.md#同步-trap-与异步系统调用) | decided |

@@ -62,11 +62,13 @@ applies_to:
 
 ### A4：trap 与通信
 
+- 设计：[trap.md](../../design/trap.md)。
 - Q-024 已关闭：handler 不内部切换 vspace；唤醒前设置未运行 handler 的 vspace，运行中不改；TrapItem 携带 `is_shadow` 标志，影子任务按 pid 判断，跨 vspace 新建任务。
 - Q-056 已关闭：TrapInfo 中的任务和所属进程表项在 trap 完成前保持有效。
-- Q-017：IPI 的具体策略；Q-050 已假设跨 CPU 使用 IPI，但实现策略仍待定。
-- Q-022：异步系统调用模块边界。
+- Q-017 已关闭：不主动 IPI；休眠核心由时钟中断唤醒。
+- Q-022 已关闭：当前不实现异步系统调用模块。
 - Q-035：`Context::into_user` 的用户栈分配/回收。
+- Q-057：`TrapWaitQueue` 满时的处理策略。
 - 通信设计剩余项：接收队列容量/生命周期/安全边界、TCB 数据接口与所有权、接收队列优先级更新协议、无在线任务搬运与抢占。
 - trap handler 阻塞/返回路径；被 trap 任务在 handler 处理期间被唤醒后的处理。
 - 产出 `design/trap`（待建）或等价设计章节，并更新 `design/communication.md`、`design/cross-process-wake.md`。
@@ -148,7 +150,7 @@ applies_to:
 
 - 当前所在：阶段 A；优先 A1（IRQ interface）和 A2（调度循环重写）。
 - 已关闭的相关 Q：Q-049、Q-050、Q-051、Q-052、Q-053、Q-054、Q-055、Q-007、Q-018、Q-048。
-- 仍 open/leaning：Q-016、Q-017、Q-022、Q-032、Q-035、Q-019、Q-028、Q-047。
+- 仍 open/leaning：Q-016、Q-032、Q-035、Q-057、Q-019、Q-028、Q-047。
 - 在 A/B 完成前，不更新为 `active`，不写实施步骤。
 
 ## 相关文档

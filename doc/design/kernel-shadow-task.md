@@ -10,7 +10,7 @@ applies_to:
 
 # 内核影子任务
 
-> 目标设计，不是已实现代码。核心选择由 [D-004](../decisions/0004-kernel-shadow-task.md)（accepted）确定；D-001 已被 D-004 取代。Q-049 已选择直接恢复 per-CPU K；Q-051/Q-052 不实现内核影子任务和内核态可重入；Q-050 已关闭：循环外 API 已审计，K 槽由 handler 参数传递，跨 CPU 用 IPI，handler 的 trap 队列 cpuid 固定。
+> 目标设计，不是已实现代码。核心选择由 [D-004](../decisions/0004-kernel-shadow-task.md)（accepted）确定；D-001 已被 D-004 取代。Q-049 已选择直接恢复 per-CPU K；Q-051/Q-052 不实现内核影子任务和内核态可重入；Q-050 已关闭：循环外 API 已审计，K 槽由 handler 参数传递，休眠 CPU 由时钟中断唤醒，handler 的 trap 队列 cpuid 固定。
 
 ## 问题/目标/非目标
 
@@ -55,7 +55,7 @@ U 被中断 → K 保存上下文 → trap_handler → 直接恢复 K → U 继�
 - K 的 TCB 在**多轮 trap 中复用**；逻辑生命周期结束后，槽位保留给下一次中断使用。
 - K 采用 **per-CPU 形式**：每个核心一份 K 槽，K 不进入就绪队列。
   - 目标 K 槽通过 `trap_handler` 传给具体处理任务，任务持有 K 指针，不依赖完成时的 `cpu_id()` 猜测。
-  - 跨 CPU 完成/唤醒使用 IPI。
+  - 跨 CPU 完成/唤醒由时钟中断唤醒。
   - handler 在创建时确定其处理队列的 cpuid；运行中即使迁移到其它 CPU，这个队列归属保持固定。
 
 #### 影子任务状态机
@@ -148,7 +148,7 @@ K 的 `TaskState` 同时表示 trap 处理状态和 K 的生命周期：
 - **代价**：
   - 没有实现抢占语义；
   - handler 未完成时同核只运行内核任务，不能返回用户态；
-  - K 槽通过 handler 参数传递，跨 CPU 完成用 IPI，handler 的队列 cpuid 在创建时固定。
+  - K 槽通过 handler 参数传递，跨 CPU 完成由时钟中断唤醒，handler 的队列 cpuid 在创建时固定。
 
 #### 未选方案：正常走调度
 
@@ -171,7 +171,7 @@ K 的 `TaskState` 同时表示 trap 处理状态和 K 的生命周期：
 - **Q-051/Q-052**：不使用内核影子任务。内核态任务作为当前任务，上下文直接记录在当前内核任务中；内核调度器仍关中断，不实现内核态可重入。代价是用户态/内核态两条中断路径不同，但避免内核中断覆盖用户态 K，且不增加内核中断开销。
 - **Q-050**：
   - **目标 K 槽**：`trap_handler` 把目标 K 指针传给具体处理任务；处理任务使用该指针，不按完成时的 `cpu_id()` 猜。
-  - **跨 CPU 唤醒**：通过 IPI 唤醒目标 CPU。
+  - **跨 CPU 唤醒**：由时钟中断唤醒目标 CPU。
   - **handler 的 CPU 归属**：handler 在创建时确定其处理队列的 cpuid；运行中可能迁移到其它 CPU，但队列 cpuid 保持固定，不随迁移改变。
   - **调度循环外 API**：逐项审计见 [outside-loop-apis.md](../analysis/reentrancy/outside-loop-apis.md)；初始化/销毁按约定安全，入队 API 本轮关中断，当前任务/栈由 Q-055 的 `Irq` interface 内聚。
 
@@ -182,7 +182,7 @@ K 的 `TaskState` 同时表示 trap 处理状态和 K 的生命周期：
 - `CURRENT_TASK` 在 `run_shadow_task` 前恢复为 U。
 - 直接恢复路径下每核心最多一个 K，不发生重复创建。
 - K 状态按 `Blocked → Ready → Running（无 K）` 迁移。
-- 循环外 API 按 outside-loop-apis 的结论处理；K 槽、IPI 和 handler 队列 cpuid 按 Q-050 结论实现。
+- 循环外 API 按 outside-loop-apis 的结论处理；K 槽、时钟中断唤醒和 handler 队列 cpuid 按 Q-050 结论实现。
 
 ## 现状与关系
 

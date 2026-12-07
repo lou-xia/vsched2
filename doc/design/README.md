@@ -13,3 +13,4 @@
 | [communication.md](communication.md) | draft | 事件源 → 接收队列的新旧通信方案、接入位置和接收队列汇聚；选型见 [D-003](../decisions/0003-receive-queue-communication.md) |
 | [reentrancy.md](reentrancy.md) | draft | 调度模块可重入总览：两个解决方向、共同不变量和设计入口；Q-050 已关闭 |
 | [kernel-shadow-task.md](kernel-shadow-task.md) | draft | 内核影子任务：K 的 TaskState、per-CPU 所有权、直接恢复；决策见 [D-004](../decisions/0004-kernel-shadow-task.md)（accepted） |
+| [trap.md](trap.md) | draft | A4 trap 处理：per-CPU 队列、每核 handler、TrapItem、跨 vspace 规则和生命周期 |

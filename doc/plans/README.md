@@ -4,6 +4,6 @@
 
 | 计划 | 状态 | 当前切片 | 阻塞 Q |
 |---|---|---|---|
-| [0003-scheduler-refactor](0003-scheduler-refactor/README.md) | draft | 计划制定阶段 A：设计收束 | — |
+| [0003-scheduler-refactor](0003-scheduler-refactor/README.md) | draft | 阶段 A 完成；下一步 B 差异分析 | — |
 
 当前只有 0003；后续计划按 `0004-...` 递增。已完成的计划进 `archive/`，不在这里保留。

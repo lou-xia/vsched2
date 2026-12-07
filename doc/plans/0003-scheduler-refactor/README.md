@@ -67,15 +67,16 @@ applies_to:
 - Q-056 已关闭：TrapInfo 中的任务和所属进程表项在 trap 完成前保持有效。
 - Q-017 已关闭：不主动 IPI；休眠核心由时钟中断唤醒。
 - Q-022 已关闭：当前不实现异步系统调用模块。
-- Q-035：`Context::into_user` 的用户栈分配/回收。
-- Q-057：`TrapWaitQueue` 满时的处理策略。
+- Q-035 已关闭：接口不变；用户态栈池由调度模块管理，按 per-CPU 获取栈后传给 `Context::into_user`。
+- Q-057 已关闭：`TrapWaitQueue` 满时 panic。
+- Q-032 已关闭：`Task::dealloc` 只在任务到达 `Exited` 后调用；OS 按状态机维护时任务不在队列/不持锁。
 - 通信设计剩余项：接收队列容量/生命周期/安全边界、TCB 数据接口与所有权、接收队列优先级更新协议、无在线任务搬运与抢占。
 - trap handler 阻塞/返回路径；被 trap 任务在 handler 处理期间被唤醒后的处理。
 - 产出 `design/trap`（待建）或等价设计章节，并更新 `design/communication.md`、`design/cross-process-wake.md`。
 
 ### A5：可重入与栈
 
-- Q-016：调度模块与线程共享同一个栈的最终同步方案。
+- Q-016 已关闭：暂时沿用临时设计；多核情况下 `thread_entry` 进入调度器时切换到空栈。
 - 把影子任务、无锁化、per-CPU 状态更新和栈方案放到同一组不变量下检查。
 - 更新 `design/reentrancy.md`、`design/kernel-shadow-task.md`；需要时补 `analysis/reentrancy/`。
 
@@ -148,9 +149,9 @@ applies_to:
 
 ## 当前状态
 
-- 当前所在：阶段 A；优先 A1（IRQ interface）和 A2（调度循环重写）。
+- 当前所在：阶段 A 已完成；下一步进入阶段 B（差异分析）。A1–A5 已完成设计收束。
 - 已关闭的相关 Q：Q-049、Q-050、Q-051、Q-052、Q-053、Q-054、Q-055、Q-007、Q-018、Q-048。
-- 仍 open/leaning：Q-016、Q-032、Q-035、Q-057、Q-019、Q-028、Q-047。
+- 延期 Q：Q-019、Q-028、Q-047；不阻塞阶段 A 完成。
 - 在 A/B 完成前，不更新为 `active`，不写实施步骤。
 
 ## 相关文档

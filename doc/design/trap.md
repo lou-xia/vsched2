@@ -43,19 +43,35 @@ trap_handler
 ```
 
 - **队列**：每个 CPU 一条 `TrapWaitQueue`；队列条目为 `TrapInfo`、可选任务指针和 `is_shadow`。
+  - `is_shadow`：用户态入口创建/取得 K 时置 `true`，普通内核任务置 `false`。用于handler的判断逻辑。
 - **handler**：每个 CPU 一个，内核初始化时预创建并阻塞；之后只唤醒，不新建。
 - **任务指针**：`TrapInfo` 关联的任务一定是内核任务（普通内核任务或影子任务 K），因此任务字段可跨地址空间访问；需要访问目标用户内存时，必须在目标地址空间的新任务中进行。
 - **异步系统调用**：当前不实现，因此没有第二条异步队列。
 
+### vspace 规则
+
+- handler 内部不调用 `switch_vspace`；
+- 唤醒一个**未运行**的 handler 前，把它的 vspace 设置为当前 K 的 vspace；
+- handler 正在运行时，不允许调度循环修改它的 vspace；
+- 影子任务 K 的 trap 用 K 的 pid 判断目标 vspace；跨 vspace 时新建目标地址空间的任务；
+- 中断和普通内核任务的 trap 可由任意地址空间处理，不需要切换。
+
 ## 规则与不变量
 
+### handler
+
 - **I-01 per-CPU 队列/每核 handler**：每个 CPU 一条队列、一个 handler；handler 只在初始化时创建。
-- **I-02 handler 不切换 vspace**：处理路径中不调用 `switch_vspace`。
-- **I-03 唤醒规则**：只有 handler 阻塞时，才把它的 pid 设置为 `CURRENT_VSPACE` 并唤醒；handler 正在运行时不修改其 vspace。
-- **I-04 任意 vspace 处理**：中断，或关联任务不是影子任务时，handler 可在任意 vspace 处理。
-- **I-05 影子任务 K**：用 K 的 pid 与 `CURRENT_VSPACE` 比较；不同则新建目标地址空间任务，handler 不切换。
-- **I-06 用户内存**：`TrapInfo::handle` 需要访问目标用户内存/栈/数据时，在目标地址空间的新任务中访问。
-- **I-07 不阻塞**：handler 处理 trap 时不阻塞；只允许阻塞在“等待 trap 队列”上。
+- **I-02 不阻塞**：handler 处理 trap 时不阻塞；只允许阻塞在“等待 trap 队列”上。
+
+### handler的vspace
+
+- **I-03 handler 不切换 vspace**：处理路径中不调用 `switch_vspace`。
+- **I-04 `vspace`设置规则**：只有 handler 阻塞时，才把它的 pid 设置为 `CURRENT_VSPACE` 并唤醒；handler 正在运行时不修改其 vspace。
+- **I-05 任意 vspace 处理**：中断，或关联任务不是影子任务时，handler 可在任意 vspace 处理。
+- **I-06 影子任务 K**：用 K 的 pid 与 `CURRENT_VSPACE` 比较；不同则说明该trap的处理需要访问不同地址空间的数据，因此在新建的目标地址空间任务处理。
+
+### `TrapInfo`与被trap任务
+
 - **I-08 生命周期**：TrapInfo 中的任务在 trap 完成前保持有效；任务所属进程表项在仍有引用时不能被清理（Q-056）。
 - **I-09 同步顺序**：同步 trap 处理完成后才恢复 K；K 的 `Ready` 由 handler 或新建任务设置。
 
@@ -63,40 +79,16 @@ trap_handler
 
 ### 1. trap 入队
 
-1. `trap_entry` 保存上下文；
-2. 用户态入口取得/复用 K，设置 `is_shadow = true`；
-3. 普通内核任务设置 `is_shadow = false`；
-4. 把 `TrapItem` 放入当前 CPU 的 `TrapWaitQueue`；
-5. 若 handler 阻塞：设置其 pid 为 `CURRENT_VSPACE`，唤醒；不创建新 handler；
-6. 进入 `push_prev_task`/`kschedule`。
+见scheduling-loop/design.md的[trap入口](scheduling-loop/design.md#trap入口os-约定)与[`trap_entry`](scheduling-loop/design.md#trap_entry)。
 
 ### 2. handler 处理
 
-1. handler 从当前 CPU 队列取 `TrapItem`；队列为空则阻塞等待；
-2. 判断是否耗时/可能阻塞：
-   - 不耗时：继续；
-   - 耗时：新建任务处理，原任务唤醒由新任务负责；
-3. 判断地址空间：
-   - trap 是中断，或 `is_shadow == false`：可在当前 vspace 处理；
-   - `is_shadow == true`：比较 K 的 pid 与 `CURRENT_VSPACE`；
-     - 相同：直接处理；
-     - 不同：新建目标地址空间任务处理，handler 不切换；
-4. 若 `handle` 需要用户内存：在目标地址空间的新任务中访问；
-5. 若原任务阻塞：置 `Ready`；
-6. 原任务是普通内核任务：放回对应就绪队列；
-7. 返回第 1 步。
+见scheduling-loop/design.md的[trap_handler](scheduling-loop/design.md#trap_handler独立任务非调度循环)。
 
 ## 优先级与唤醒
 
-- `TrapWaitQueue` 非空时 handler 处于 active 优先级；队列空时降为 inactive，允许其它任务运行。
+- （与现有实现不同）`TrapWaitQueue` 不计入优先级，只有唤醒其对应的trap_handler后，trap_handler的优先级才会计入就绪队列的优先级。
 - 休眠的 CPU 由时钟中断唤醒；不发送主动 IPI（Q-017）。
-- 同步 trap 的队列优先于普通任务；异步系统调用队列当前不存在。
-
-## 生命周期
-
-- handler 不会在处理 trap 期间阻塞，也不会被取消；
-- K/被 trap 的内核任务在暂停期间保持有效；
-- TrapInfo 引用任务/进程表项时，进程清理必须等待这些引用完成（Q-056）。
 
 ## 接口影响
 
@@ -105,6 +97,7 @@ trap_handler
 | 共享 handler 池，池空时 `new_handler` 新建 | 每 CPU 一个预创建 handler | 去掉动态创建路径 |
 | handler 内部 `switch_vspace(pid)` | handler 不切换；必要时新建目标地址空间任务 | 简化 handler 性质 |
 | `TrapItem` 只有 `(TrapInfo, Task)` | 增加 `is_shadow` | 区分 K 与普通内核任务 |
+| `TrapWaitQueue` 接入事件源 | 取消事件源，trap_handler通过放入就绪队列来唤醒 | D-0003 |
 | 异步系统调用队列 | 当前不实现 | Q-022 暂不实现 |
 
 ## 未决/待补

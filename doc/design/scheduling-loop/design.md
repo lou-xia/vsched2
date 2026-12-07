@@ -218,25 +218,7 @@ handler 在**内核初始化时预创建并阻塞**，之后只被唤醒，不�
 6. 若存在阻塞的原任务且不是影子任务：将任务放回就绪队列；
 7. 返回第 2 步。
 
-**队列条目**：
-
-- `TrapItem` 需要携带 `is_shadow` 标志；
-- 用户态入口创建/取得 K 时置 `true`，普通内核任务置 `false`；
-- handler 用 `is_shadow` 判断是否属于影子任务，不依赖新增 `Task` 接口方法；
-- handler 池在内核初始化时固定创建，后续只唤醒已存在的 handler，不动态新建。
-
-**vspace 规则**：
-
-- handler 内部不调用 `switch_vspace`；
-- 唤醒一个**未运行**的 handler 前，把它的 vspace 设置为当前 K 的 vspace；
-- handler 正在运行时，不允许调度循环修改它的 vspace；
-- 影子任务 K 的 trap 用 K 的 pid 判断目标 vspace；跨 vspace 时新建目标地址空间的任务；
-- 中断和普通内核任务的 trap 可由任意地址空间处理，不需要切换。
-
-**生命周期**：
-
-- `TrapInfo` 中的任务在该 trap 处理完成前必须保持有效；
-- 该任务所属的进程表项也不能在仍有 TrapInfo 引用时被清理，或由任务持有进程生命周期引用（Q-056）。
+有关trap处理的更多内容见[trap.md](../trap.md)。
 
 ### [`thread_entry`](任务切换模型-thread_entry（0003新版）.png)
 

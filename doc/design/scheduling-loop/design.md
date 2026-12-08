@@ -1,5 +1,5 @@
 ---
-status: draft
+status: decided
 applies_to:
   - src/main_loop.rs
   - src/interface.rs
@@ -63,7 +63,7 @@ applies_to:
 1. 硬件关中断，保存 trap 原因，切换到 trap_vector；
 2. 切换到预保存栈，保存必要寄存器；
 3. 判断 `into_kernel` 入口、用户态入口、内核态入口，选择传给 `trap_entry` 的参数（2/1/0）；
-   1. 用户态入口：把 trap 上下文保存到当前核心的影子任务 K；
+   1. 用户态入口：通过 `current_shadow_task()` 取得当前核心的影子任务 K，把 trap 上下文保存到 K；
    2. 内核态入口：把 trap 上下文保存到 `CURRENT_TASK`；
 4. 进入 `trap_entry`。
 
@@ -288,6 +288,11 @@ handler 在**内核初始化时预创建并阻塞**，之后只被唤醒，不�
 ## 未决 Q
 
 - Q-024/Q-056 已关闭，结论见 `trap_handler` 的 vspace/生命周期规则。
+- Q-060：`Task` 唤醒数据接口；`uschedule` 搬运接收队列时需要写 TCB。
+- Q-061：跨 vspace trap 的新建任务与预创建 handler 的关系。
+- Q-063：idle 任务设计。
+- Q-064：`into_user` 进入 `uschedule` 的 OS 入口语义与 `into_user_context` 删除确认。
+- Q-065：接收队列的 VVAR 布局、容量与安全边界。
 
 ## 验证
 

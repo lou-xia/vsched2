@@ -8,10 +8,10 @@
 - `leaning`：有倾向，未拍板。
 - `decided`：已决定；`详见` 指向 decision/design。
 - `dropped`：考虑过并放弃；保留，记录负结论。
-- 当前阶段：阶段 B 差异分析完成；Q-058–Q-065 待关闭，关闭后再生成 C 实施切片。
+- 当前阶段：阶段 B 差异分析完成，设计文档已标 `decided`；Q-060/Q-061/Q-063/Q-064/Q-065 待关闭，关闭后再生成 C 实施切片。
 - 优先级：`P0` 不解决就无法写当前切片的 design/plan；`P1` 当前切片可绕过、但下一片前必须解决；`P2` 重构完成前；`P3` 清理/以后。
 - 排序：`## Open`（open/leaning）按主题分节，每个主题内先 `P0 → P3`、同优先级按 `Q-ID` 升序；`## Closed`（decided/dropped）是单表，不按主题分节，整表先 `P0 → P3`、再按 `Q-ID` 升序。
-- P0 速查：Q-058、Q-059、Q-062（阶段 B 发现的设计缺口；不确认则无法进入对应实施切片）。
+- P0 速查：暂无。
 
 ## Open
 
@@ -41,15 +41,7 @@
 
 | ID | 优先级 | 问题 | 类型 | 影响 | 现状/倾向 | 阻塞谁 | 详见 | 状态 |
 |---|---|---|---|---|---|---|---|---|
-| Q-058 | P0 | 用户态 trap 入口如何取得 per-CPU K？K 放在哪里、OS 通过什么接口/地址把上下文保存到 K？ | 接口 | trap 入口/OS 适配 | 目标要求 K 在内核私有数据；现行 OS 把上下文保存到 `CURRENT_TASK`（用户任务 U），没有 K 的取得方式；需要导出固定接口或地址 | G4/G5 | [B1·P-01](analysis/scheduler-refactor/b1-path-mapping.md#p-01-用户态-trap-入口)、[B2·设计缺口](analysis/scheduler-refactor/b2-interface-changes.md#设计缺口b-阶段新发现) | open |
-| Q-059 | P0 | `trap_entry` 中“入队 `TrapItem`”与 `push_prev_task` 的先后应该是什么？ | 并发 | trap 队列/状态/重复唤醒 | 目标设计先入队再 `push_prev_task`；现行同步 trap 先 `push_prev_task` 再 `push_trap`，注释明确这样避免 handler 提前唤醒任务。需要确认顺序或给出跨 CPU 同步证明 | G5 | [B1·P-19](analysis/scheduler-refactor/b1-path-mapping.md#p-19-顺序竞态差异汇总)、[B2·设计缺口](analysis/scheduler-refactor/b2-interface-changes.md#设计缺口b-阶段新发现) | open |
 | Q-061 | P1 | 跨 vspace trap 的新建任务是否由 `TrapInfo::new_handler` 创建？它是否属于“每 CPU 预创建 handler”池？如何避免重复创建和生命周期错误？ | 接口 | `TrapInfo`/初始化/handler 生命周期 | A4 一方面说 handler 只预创建、之后不再创建，另一方面说跨 vspace 要新建目标任务；`new_handler` 目前既用于初始化池，也用于池空时动态创建 | G5 | [B1·P-09](analysis/scheduler-refactor/b1-path-mapping.md#p-09-trap_handler)、[B2·R-03](analysis/scheduler-refactor/b2-interface-changes.md) | open |
-
-### 通信与优先级
-
-| ID | 优先级 | 问题 | 类型 | 影响 | 现状/倾向 | 阻塞谁 | 详见 | 状态 |
-|---|---|---|---|---|---|---|---|---|
-| Q-062 | P0 | 跨进程发送方如何取得目标任务优先级，以更新接收队列优先级？ | 设计 | 接收队列/进程选择/无在线任务 | [cross-process-wake.md](design/cross-process-wake.md#优先级更新协议) 明确“发送方无法通过 TCB 获取优先级，需要通过其它方式获取”，但没有给方式；没有它，接收队列优先级和无在线任务的进程选择都失去依据 | G6/G7 | [B2·P-01/P-04](analysis/scheduler-refactor/b2-interface-changes.md)、[B2·设计缺口](analysis/scheduler-refactor/b2-interface-changes.md#设计缺口b-阶段新发现) | open |
 
 ### 共享数据与初始化
 
@@ -77,6 +69,9 @@
 | Q-007 | P0 | 内核恢复无法在用户态恢复的任务（中断上下文）的路径？状态更新与任务所有权如何保证？ | 设计 | 中断上下文/所有权 | 使用影子任务；路径由新版图确定；K 的 TaskState 按 Blocked→Ready→Running 维护；所有权在内核态 per-CPU 全局变量 | — | [设计·内核影子任务](design/kernel-shadow-task.md)、[D-004](decisions/0004-kernel-shadow-task.md)、[kschedule 图](<design/scheduling-loop/任务切换模型-kschedule（0003新版）.drawio>) | decided |
 | Q-029 | P0 | `trap_handler` 是否与调度代码合并？ | 设计 | trap/调度循环 | 不合并；handler 独立，简单 trap 内联，复杂才建任务 | — | [0003 计划](plans/0003-scheduler-refactor/README.md) | decided |
 | Q-030 | P0 | `TrapInfo` 在 trap 入口还是 `trap_handler` 中入队？ | 设计 | trap 队列/职责 | 在 trap 入口入队 | — | [0003 计划](plans/0003-scheduler-refactor/README.md) | decided |
+| Q-058 | P0 | 用户态 trap 入口如何取得 per-CPU K？K 放在哪里、OS 通过什么接口/地址把上下文保存到 K？ | 接口 | trap 入口/OS 适配 | K 存放在内核私有数据中，可被内核调度代码获取；新增只读接口（暂定 `current_shadow_task() -> *mut ()`）供 OS trap 入口取得 K 并保存上下文，不把 K 放入 VVAR | — | [设计·内核影子任务](design/kernel-shadow-task.md)、[设计·trap](design/trap.md) | decided |
+| Q-059 | P0 | `trap_entry` 中“入队 `TrapItem`”与 `push_prev_task` 的先后应该是什么？ | 并发 | trap 队列/状态/重复唤醒 | 不再统一进入 `push_prev_task`：内核态中断任务在入队后直接放入就绪队列，参数 2 直接进入 `kschedule`，避免 handler 提前唤醒；设计图已同步 | — | [设计·调度循环](design/scheduling-loop/design.md) | decided |
+| Q-062 | P0 | 跨进程发送方如何取得目标任务优先级，以更新接收队列优先级？ | 设计 | 接收队列/进程选择/无在线任务 | 本次调度模块不规定发送方如何取得优先级，也不解析消息内容；由进程自行约定，例如把优先级作为消息的一部分传递 | — | [设计·跨进程唤醒](design/cross-process-wake.md#优先级更新协议) | dropped |
 | Q-001 | P1 | `TaskState::Blocking` 能否删除？删除后如何避免“已入阻塞队列但未保存上下文”的竞态？ | 设计 | 状态机/接口 | 已在“清晰调度器边界修改”中删除 Blocking；代码残留由额外步骤清理 | — | [方案2流程图](<design/task-model/任务及其状态变化流程图（新版，方案2）.drawio>) | decided |
 | Q-003 | P1 | 任务接口是否按 `数据结构修改` 收窄/改名（`set_state`、`is_coroutine`、`resched`、`restore_context`）？ | 接口 | `Task` trait/OS 适配 | 不需要；保持现有 `Task` 接口，不按草案收窄/改名 | — | [数据结构修改·任务](<draft/新版设计/数据结构修改.md#任务>) | dropped |
 | Q-008 | P1 | 可重入判定标准的 P3/P4 是什么？ | 设计 | 可重入评审 | P3/P4 没有内容，删除 | — | [可重入·判定标准](<draft/可重入分析/调度器可重入设计文档.md#状态一致判定标准>) | dropped |

@@ -10,7 +10,7 @@ applies_to:
 
 # B2：接口变更表
 
-> 本文是 C 阶段实施前的**评审提案**，不是已经批准的决定。带“待确认”的项在改代码前需要逐项确认；确认后按全局规则更新 plan/design 再实施。
+> 本文是 C 阶段实施前的**评审提案**，不是已经批准的决定。Q-058/Q-059/Q-062 已关闭；其余带“待确认”的项在改代码前需要逐项确认。确认后按全局规则更新 plan/design 再实施。
 
 ## 问题与方法
 
@@ -49,10 +49,11 @@ applies_to:
 
 | 编号 | 旧 | 新 | 理由 | 受影响 OS 代码 | 级别 |
 |---|---|---|---|---|---|
-| R-01 | `from_task(task)`：从被 trap 的任务取 trap 信息；用户 trap 时任务通常是 U | 用户 trap 传入 per-CPU K；内核 trap 传入当前内核任务 | 用户上下文保存在 K，不在 U 的 TCB | `TrapInfo` 实现按 K 的上下文解析；OS trap 入口需要 K | 语义；Q-058 |
+| R-01 | `from_task(task)`：从被 trap 的任务取 trap 信息；用户 trap 时任务通常是 U | 用户 trap 传入 per-CPU K；内核 trap 传入当前内核任务 | 用户上下文保存在 K，不在 U 的 TCB | `TrapInfo` 实现按 K 的上下文解析；OS trap 入口需要 K | 语义；Q-058 已关闭 |
 | R-02 | `handle(&self, task: Option<*const ()>)`：处理 trap | 语义不变：不耗时/不阻塞时内联，否则创建任务；跨 vspace 时由 handler 新建目标任务 | Q-033/Q-024 | `TrapInfo` 实现 | 语义 |
 | R-03 | `new_handler(scheduler)`：创建 trap 处理任务；池空时也会调用 | 每 CPU 在初始化时预创建一个常驻 handler；跨 vspace 任务是否复用该接口待确认 | A4 的“每核一个预创建 handler”与“跨 vspace 新建任务”需要区分 | OS 的 `new_handler` 实现；初始化调用点 | 语义；Q-061 |
 | R-04 | `dealloc()`：每个 `from_task` 创建的实例调用一次 | 不变 | 生命周期由调度模块管理 | `TrapInfo` 实现 | 语义 |
+| R-05 | 没有供 OS trap 入口取得 K 的接口 | 新增只读 API（暂定 `current_shadow_task() -> *mut ()`），返回当前 CPU 的 K；不放入 VVAR，不对用户态开放 | Q-058：OS 必须在调用 `trap_entry` 前把上下文保存到 K | OS trap 入口 | 新增 |
 
 **说明**：R-03 是 A4 内部的一个冲突点：设计一方面说 handler 只预创建、之后不再创建，另一方面说跨 vspace 要新建任务。B2 不替设计做选择，只把两种可能需要区分的接口列出来。
 
@@ -75,7 +76,7 @@ applies_to:
 | E-02 | `schedule::event_source::{EventSource, EventSourceVtable}` | 删除模块；`ReadyQueue` 直接作为 `Scheduler` 字段和内部接口 | 就绪队列是唯一内部事件源 | 无 | 删除 |
 | E-03 | `ReadyQueue` 实现 `EventSource`，通过 vtable 调用 | 直接方法：`push_task`/`pop_task`/`hightest_priority`；去掉用户态 vtable 地址翻译 | 事件源删除后不再需要跨特权级函数指针 | 无 | 结构 |
 | E-04 | `TrapWaitQueue` 是事件源；`TrapItem = (TrapInfo, Option<Task>)`；共享 `idle_handlers` | per-CPU 队列；`TrapItem { trap_info, task, is_shadow }`；每 CPU 一个预创建 handler；队列满 panic | A4/Q-057 | `TrapInfo::new_handler`、`push_trap` 调用点 | 结构 |
-| E-05 | `Scheduler::push_trap(trap_info, task, cpuid)` | 增加 `is_shadow`；不再更新事件源优先级，改为唤醒对应 handler | trap 队列不计入优先级 | `trap_entry` 调用点 | 签名 |
+| E-05 | `Scheduler::push_trap(trap_info, task, cpuid)` | 增加 `is_shadow`；不再更新事件源优先级，改为唤醒对应 handler；`trap_entry` 不再调用 `push_prev_task`，中断任务在入队后直接放入就绪队列 | trap 队列不计入优先级；Q-059 | `trap_entry` 调用点 | 签名/语义 |
 | E-06 | `push_task_into_process(task, pid)`：内核可把任务放入任意进程就绪队列 | 删除或限制为“只用于本进程/内核任务”；跨进程只能写接收队列 | I-01：发送方不能直接改目标就绪队列 | OS 若使用该 API 需改 | 删除/语义 |
 | E-07 | `wake(id)` / `wake_all(id, ...)` / `wake_task(id, task)`：唤醒后直接 `push_task` | 跨进程唤醒写入目标进程接收队列；`wake_task` 需要携带 `u64` 数据；本进程唤醒仍可直接入就绪队列 | Q-041/D-005 | OS 调用 `wake_task` 的签名/语义 | 签名/语义；Q-060 |
 | E-08 | 没有接收队列 | 新增每进程 `ReceiveQueue`（VVAR），容量由 `mut_cfg`；条目含目标任务指针 + `u64` 数据；队列优先级字段 | D-003/D-005 | `VvarData` 布局、`process_init`、`uschedule` | 新增；Q-065 |
@@ -91,7 +92,7 @@ applies_to:
 | P-03 | `Scheduler::update_prio(prio, cpu_id)` 只写就绪队列优先级 | 同一接口继续写综合优先级；接收队列全部搬空后重置为最低 | 优先级更新协议 | 无 | 内部 |
 | P-04 | 没有“无在线任务”的进程选择路径 | 接收队列非空时目标进程仍参与进程选择；内核按接收队列优先级选进程，目标 `uschedule` 再搬运 | Q-044 | 无 | 语义 |
 
-**说明**：P-01 的关键未决点是“发送方如何取得目标任务优先级”（Q-062）。如果发送方拿不到优先级，接收队列就无法在唤醒时更新到正确值，P-04 的进程选择也失去依据。
+**说明**：发送方优先级来源不在调度模块范围内（Q-062 已关闭）：由进程自行约定，例如作为消息的一部分传递；调度模块只接收调用方给出的优先级并维护接收队列字段。
 
 ## 7. 栈与 `take_current_stack`
 
@@ -108,7 +109,7 @@ applies_to:
 
 | 编号 | 旧 | 新 | 理由 | 受影响 OS 代码 | 级别 |
 |---|---|---|---|---|---|
-| N-01 | `kernel_init_main/secondary` 创建 `SCHEDULER_WAIT_CONTEXT` | 删除等待上下文；创建 per-CPU K、per-CPU trap handler、per-CPU 用户栈池（或进程初始化时创建） | Q-018/Q-058/Q-063 | 内核初始化调用点 | 语义 |
+| N-01 | `kernel_init_main/secondary` 创建 `SCHEDULER_WAIT_CONTEXT` | 删除等待上下文；创建 per-CPU K、per-CPU trap handler、per-CPU 用户栈池（或进程初始化时创建） | Q-018/Q-063 | 内核初始化调用点 | 语义 |
 | N-02 | `process_init` 初始化用户调度器和用户栈池 | 增加接收队列初始化/清零；栈池改为 per-CPU | 接收队列生命周期与进程相同 | OS 进程创建代码 | 语义 |
 | N-03 | `user_init` 初始化事件源 | 事件源删除后不再需要；是否与 `process_init` 合并由 Q-047 决定 | D-003 | OS 进程创建代码 | 语义 |
 | N-04 | `process_drop` 注销进程表项 | 增加“接收队列无残留条目/无引用”的约定 | Q-056 生命周期 | OS 进程销毁代码 | 语义 |
@@ -120,21 +121,27 @@ applies_to:
 
 | Q | 缺口 | 为什么阻塞 | 关联 |
 |---|---|---|---|
-| Q-058 | OS trap 入口如何取得 per-CPU K；K 存放位置/导出方式 | 用户 trap 保存上下文必须先拿到 K；否则 P-01 无法实现 | R-01、N-01 |
-| Q-059 | `trap_entry` 中“入队 TrapItem”与 `push_prev_task` 的先后 | 目标设计与现行代码相反；跨 CPU handler 可能提前唤醒任务，造成重复入队 | E-05、O-01 |
 | Q-060 | `Task` 唤醒数据的精确接口与原子性 | 接收队列搬运必须调用一个确定的方法；发送方/接收方都要按同一语义实现 | T-03、E-07 |
 | Q-061 | 跨 vspace trap 的新建任务与“每核一个预创建 handler”的关系 | A4 内部表述冲突；决定 `new_handler` 的生命周期和调用次数 | R-03、P-09 |
-| Q-062 | 发送方如何取得目标任务优先级 | `cross-process-wake.md` 明确“需要通过其它方式获取”，但没有给方式；没有它就无法更新接收队列优先级 | P-01、P-04 |
 | Q-063 | 删除 `SCHEDULER_WAIT_CONTEXT` 后的 idle 任务设计 | Q-018 已决定删除，但设计没有 idle 任务的创建、优先级、栈、trap 唤醒路径 | P-16、N-01 |
 | Q-064 | `into_user` 进入点语义与 `into_user_context` 删除 | 影响 OS 入口汇编；不确认就无法改 `kschedule`/`uschedule` 的进入协议 | C-01、C-02 |
 | Q-065 | 接收队列的 VVAR 布局、容量、索引与安全边界 | 没有布局就无法定义 `VvarData`、`process_init`、发送方写入路径 | E-08、P-01 |
 
+已关闭：
+
+| Q | 结论 | 详见 |
+|---|---|---|
+| Q-058 | K 存放在内核私有数据；新增只读接口 `current_shadow_task() -> *mut ()` 供 OS trap 入口取得 K，不放入 VVAR | [kernel-shadow-task.md](../../design/kernel-shadow-task.md)、[questions.md](../../questions.md) |
+| Q-059 | `trap_entry` 不再统一进入 `push_prev_task`；中断任务入队后直接放入就绪队列，参数 2 直接进入 `kschedule` | [scheduling-loop/design.md](../../design/scheduling-loop/design.md)、commit `841d97a` |
+| Q-062 | 本次调度模块不规定发送方如何取得优先级；由进程自行约定（例如作为消息的一部分） | [cross-process-wake.md](../../design/cross-process-wake.md#优先级更新协议) |
+
 ## 结论
 
-- 真正会改变 OS 代码的接口有 5 组：`Task`（T-01/T-02/T-03）、`Context`（C-01/C-02）、`TrapInfo`（R-01/R-03）、`Irq`（I-01/I-02）、初始化/唤醒 API（N-01–N-05、E-06/E-07）。
+- 真正会改变 OS 代码的接口有 5 组：`Task`（T-01/T-02/T-03）、`Context`（C-01/C-02）、`TrapInfo`（R-01/R-03/R-05）、`Irq`（I-01/I-02）、初始化/唤醒 API（N-01–N-05、E-06/E-07）。
 - 内部结构变更集中在事件源删除、trap 队列重写、接收队列新增、per-CPU 栈池；它们本身不改 OS 签名，但会改变调用顺序和初始化时机。
-- 8 个设计缺口中有 3 个（Q-058/Q-059/Q-062）会直接阻塞 trap 或接收队列的实现；建议在生成 C 切片前先补设计，而不是在代码里临时决定。
-- `design/` 仍标 `draft`，与计划中“A 阶段 design 达到 `decided`”的门槛不一致；进入 C 前需要统一。
+- Q-058/Q-059/Q-062 已关闭：K 通过 `current_shadow_task()` 获取；`trap_entry` 不再调用 `push_prev_task`；发送方优先级来源由进程约定。
+- 剩余 5 个实现细节（Q-060/Q-061/Q-063/Q-064/Q-065）仍是提案；建议在生成 C 切片前逐项关闭，而不是在代码里临时决定。
+- `design/` 已按用户确认标为 `decided`；剩余 5 个实现细节在对应 C 切片前关闭。
 
 ## 相关文档
 

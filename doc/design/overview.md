@@ -1,5 +1,5 @@
 ---
-status: draft
+status: decided
 ---
 
 # 架构总览
@@ -129,7 +129,7 @@ status: draft
 - D-004 已接受，D-001 已 superseded；用户任务使用影子任务。
 - Q-049 已选择直接恢复 per-CPU K；Q-051/Q-052 不实现内核影子任务/内核态可重入。
 - Q-053/Q-054 本次暂不实现；Q-050 已关闭。
-- `design/scheduling-loop/design.md` 的文字路径表仍待从 D-001 重写为 D-004/Q-049；最新图见 [设计图索引](scheduling-loop/README.md)。
+- `design/scheduling-loop/design.md` 已按 D-004/Q-049 重写并标为 `decided`；与现行代码的差异见 [阶段 B 分析](../analysis/scheduler-refactor/README.md)。
 - 代码现状见 `reference/`（待建）；不要把本文当现状。
 
 ## 阅读路径
@@ -139,6 +139,14 @@ status: draft
 - **调度开发者**：本文“调度层次/执行模型” → [scheduling-loop/design.md](scheduling-loop/design.md) → [reentrancy.md](reentrancy.md)；
 - **通信开发者**：本文“通信边界” → [communication.md](communication.md) → [cross-process-wake.md](cross-process-wake.md)；
 - **评审者**：本文“关键不变量/限制” → [decisions/](../decisions/README.md) → [questions.md](../questions.md)。
+
+## 未决 Q
+
+- Q-060：`Task` 唤醒数据接口。
+- Q-061：跨 vspace trap 的新建任务与预创建 handler 的关系。
+- Q-063：idle 任务设计。
+- Q-064：`Context::into_user` 进入点语义与 `into_user_context` 删除确认。
+- Q-065：接收队列的 VVAR 布局、容量与安全边界。
 
 ## 相关文档
 

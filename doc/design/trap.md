@@ -1,5 +1,5 @@
 ---
-status: draft
+status: decided
 applies_to:
   - src/interface.rs
   - src/main_loop.rs
@@ -44,6 +44,7 @@ trap_handler
 
 - **队列**：每个 CPU 一条 `TrapWaitQueue`；队列条目为 `TrapInfo`、可选任务指针和 `is_shadow`。
   - `is_shadow`：用户态入口创建/取得 K 时置 `true`，普通内核任务置 `false`。用于handler的判断逻辑。
+- **K 的取得**：OS trap 入口通过 `current_shadow_task()` 取得当前 CPU 的 K 并保存 trap 上下文；K 在内核私有数据中，用户态不可访问（Q-058）。
 - **handler**：每个 CPU 一个，内核初始化时预创建并阻塞；之后只唤醒，不新建。
 - **任务指针**：`TrapInfo` 关联的任务一定是内核任务（普通内核任务或影子任务 K），因此任务字段可跨地址空间访问；需要访问目标用户内存时，必须在目标地址空间的新任务中进行。
 - **异步系统调用**：当前不实现，因此没有第二条异步队列。
@@ -127,6 +128,11 @@ trap_handler
 - TrapInfo/任务生命周期覆盖处理；
 - 队列满时 panic；
 - 无自动测试；实现时用场景走查 + 外部测例。
+
+## 未决 Q
+
+- Q-061：跨 vspace trap 的新建任务与预创建 handler 的关系。
+- Q-063：idle 任务在等待 trap/中断时的路径。
 
 ## 相关文档
 

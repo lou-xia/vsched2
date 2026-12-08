@@ -72,6 +72,7 @@ applies_to:
 | 嵌套/再次 trap | K 恢复前又发生 trap | 同核不出现第二个 K；旧 K 不被覆盖；新 trap 排队 | 走查 |
 | 跨 CPU 完成 | handler 在另一 CPU 完成 | 目标 K 由指针确定；目标 CPU 由时钟中断唤醒 | 走查 |
 | K 生命周期 | 多轮 trap | K TCB 复用；每轮从 `Blocked` 开始；不进入就绪队列 | 走查 |
+| K 获取接口 | OS trap 入口调用 `current_shadow_task()` 后保存上下文 | 返回当前 CPU 的 K；用户态不可调用；不经过 VVAR | 走查 |
 
 ### G5 trap 队列与 handler
 
@@ -97,6 +98,7 @@ applies_to:
 | 当前进程 > 全局 | `kschedule` 比较 | `into_user` 进入 `uschedule` 第 1 步 | 走查 |
 | `uschedule` 优先级 | 更新进程最高优先级后比较全局 | 需要时 `into_kernel`；否则取本进程任务 | 走查 |
 | 优先级时机 | `kschedule`/`uschedule` 更新点 | `kschedule` 在进程选择阶段；`uschedule` 在任务选择阶段 | 走查 |
+| trap 入口直接 `kschedule` | 同步 trap 与内核中断各触发一次 | 不再调用 `push_prev_task`；中断任务在就绪队列；无重复入队 | 走查 + 外部测例 |
 
 ### G7 接收队列
 
@@ -109,6 +111,7 @@ applies_to:
 | 优先级重置 | 接收队列搬空 | 接收队列优先级重置为最低 | 走查 |
 | 数据所有权 | 发送方写入后释放消息 | 接收方搬运/任务读取期间数据有效；无 use-after-free | 外部测例 |
 | 队列满 | 填满接收队列 | panic（当前策略） | 走查 |
+| 发送方优先级来源 | 发送方按进程约定传入优先级 | 调度模块不推导/不解析消息；接收队列按传入值更新 | 走查 |
 
 ### G8 用户栈池
 

@@ -1,5 +1,5 @@
 ---
-status: draft
+status: decided
 applies_to:
   - src/interface.rs
   - src/main_loop.rs
@@ -57,6 +57,7 @@ U 被中断 → K 保存上下文 → trap_handler → 直接恢复 K → U 继�
   - 目标 K 槽通过 `trap_handler` 传给具体处理任务，任务持有 K 指针，不依赖完成时的 `cpu_id()` 猜测。
   - 跨 CPU 完成/唤醒由时钟中断唤醒。
   - handler 在创建时确定其处理队列的 cpuid；运行中即使迁移到其它 CPU，这个队列归属保持固定。
+- OS 实现的 trap 入口在保存上下文前，通过**新增的只读接口** `current_shadow_task() -> *mut ()`（名称在实现时确定）取得当前 CPU 的 K 指针，再把 trap 上下文保存到 K；该接口只返回内核私有数据中的指针，不把 K 放入 VVAR，也不对用户态开放（Q-058）。
 
 #### 影子任务状态机
 
@@ -89,7 +90,7 @@ K 的 `TaskState` 同时表示 trap 处理状态和 K 的生命周期：
 #### 路径/时序
 
 1. 用户任务 U 在用户任务中或用户调度器内被中断。
-2. 内核从 per-CPU 全局变量取得对应的内核影子任务 K，在 K 的 TCB 中保存 U 的中断上下文，而不是在 U 的 TCB 中保存。
+2. 内核通过 `current_shadow_task()` 从 per-CPU 内核私有数据取得对应的内核影子任务 K，在 K 的 TCB 中保存 U 的中断上下文，而不是在 U 的 TCB 中保存。
 3. 调度循环的 `trap_entry` 中 ，K 的 pid/地址空间设为 U 所在进程，K 状态设为 `Blocked`。
 4. 以 K 为 `CURRENT_TASK` 进入内核调度器，可能选择 `trap_handler`，也可能选择优先级更高的内核任务。
 5. `trap_handler` 处理 trap；handler 不允许阻塞，阻塞式操作新建任务。
@@ -161,6 +162,17 @@ K 的 `TaskState` 同时表示 trap 处理状态和 K 的生命周期：
   - 当前 Q-049 已选择直接恢复，因此该方案只作为对照。
 
 **结论**：当前采用直接恢复 per-CPU K，以较小实现面换取无抢占语义；如果后续需要抢占，再重新评估该选择。
+
+## 接口影响
+
+| 旧 | 新 | 理由 |
+|---|---|---|
+| OS trap 入口只能取得 `CURRENT_TASK`（用户任务 U） | 新增只读 API `current_shadow_task() -> *mut ()`，返回当前 CPU 的 K | OS 需要把 trap 上下文保存到 K，而不是 U 的 TCB；K 不放入 VVAR |
+
+## 未决 Q
+
+- Q-061：跨 vspace trap 的新建任务与“每 CPU 预创建 handler”的关系，以及该任务是否复用 `TrapInfo::new_handler`。
+- Q-063：删除等待上下文后，idle 任务的创建、优先级、栈和 trap 唤醒路径。
 
 ## 相关决定
 

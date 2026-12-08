@@ -142,7 +142,7 @@ status: decided
 
 ## 未决 Q
 
-- Q-064：`Context::into_user` 进入点语义，以及 K 恢复使用 `Task::restore_context` 还是 `Context::into_user_context`。
+暂无。
 
 ## 相关文档
 

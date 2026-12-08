@@ -10,7 +10,7 @@ applies_to:
 
 # 调度循环与路径
 
-> 阶段 A2 的目标设计，不是当前代码。本文按节点 D-004（影子任务）和 Q-049（直接恢复 per-CPU K）重写；最新图见 [调度循环设计图索引](README.md)，尚未实现的项见“未决 Q”。
+> 阶段 A2 的目标设计，不是当前代码。本文按节点 D-004（影子任务）和 Q-049（直接恢复 per-CPU K）重写；最新图见 [调度循环设计图索引](README.md)，与现行实现的差异见 [阶段 B 分析](../../analysis/scheduler-refactor/README.md)。
 
 ## 问题/目标/非目标
 
@@ -131,7 +131,7 @@ applies_to:
 
 1. 更新内核调度器最高优先级；
 2. 读取 K 的 `TaskState`：
-   1. `Ready`：设置`CURRENT_TASK`为影子任务，跳转 `run_shadow_task`。
+   1. `Ready`：按 K 的 pid 切换地址空间并更新 `CURRENT_VSPACE`（与内核任务选择后的地址空间切换对应），设置 `CURRENT_TASK` 为影子任务，跳转 `run_shadow_task`。
    2. `Blocked`：跳过进程选择，只在内核调度器取出最高优先级任务，按需切换地址空间并更新`CURRENT_VSPACE`，设置 `CURRENT_TASK`，跳转`run_task`。
    3. `Running`（无 K）：比较当前最高优先级与其它进程最高优先级（数值越小越高），选择进程/地址空间；
       1. 当前 **≤** 全局（选中内核）：在内核调度器取出最高优先级任务，按需切换地址空间并更新`CURRENT_VSPACE`，设置 `CURRENT_TASK`，跳转`run_task`。
@@ -177,7 +177,7 @@ applies_to:
    1. 线程：若调度器运行在空栈，则回收栈，设置 `current_stack`为线程栈；
    2. 协程：若调度器运行在非空栈，则切换到空栈，设置 `current_stack`为调度器栈；
 2. 设置`TaskState` 为 `Running`；
-3. 线程：若在内核态则恢复中断状态，恢复线程上下文。
+3. 线程：若在内核态则恢复中断状态；按 `Task::is_trap_context()` 选择恢复接口：trap 上下文用 `restore_trap_context()`，线程上下文用 `restore_thread_context()`。
 4. 协程：恢复中断状态，调用 `poll` 运行；
 5. 协程返回后保存中断状态并关中断，设置`SchedAction`为`JustBlock`，根据原 `SchedAction`与返回值判断：
    1. 返回值为`Ready`：设置返回值，状态设为`Exited`；
@@ -197,7 +197,7 @@ applies_to:
 2. 设置 `current_stack`为 K 的栈；
 3. 设置 K 的 `TaskState = Running`；
 4. 设置 `CURRENT_TASK = U`；
-5. 恢复 K 保存的用户 trap 上下文；
+5. 调用 `K.restore_trap_context()` 恢复 K 保存的用户 trap 上下文（地址空间已由 `kschedule` 的 K `Ready` 分支切换）；
 6. 返回用户任务内部继续运行。
 
 ### [`trap_handler`（独立任务，非调度循环）](任务切换模型-trap_handler（0003新版）.png)
@@ -286,11 +286,13 @@ handler 数量固定为 `CPU_NUM`；跨 vspace trap 复用同一个 handler，�
 | 事件源通信方式 | 接收队列通信方式 | D-003 |
 | 栈由调度器/线程共用（临时） | 沿用临时设计：多核 `thread_entry` 切换到空栈 | Q-016 已关闭 |
 | `Context::into_user` 负责分配用户栈 | 调度模块从 per-CPU 用户栈池取栈，传入 `into_user` | Q-035；接口不变 |
+| `Task::restore_context()` 通用恢复 | 拆分为 `restore_thread_context()` 和 `restore_trap_context()` | 线程上下文同特权级恢复；trap 上下文执行 `sret`；避免 OS 按 TCB 类型猜语义（Q-064） |
+| 无上下文类型查询 | 新增 `Task::is_trap_context()` | `run_task` 据此选择恢复接口；K 固定使用 `restore_trap_context()` |
+| `Context::into_user_context(task)` | 删除 | 功能由 `Task::restore_trap_context()` 替代 |
 
 ## 未决 Q
 
-- Q-024/Q-056 已关闭，结论见 `trap_handler` 的 vspace/生命周期规则。
-- Q-064：`into_user` 进入 `uschedule` 的 OS 入口语义，以及 K 恢复使用 `Task::restore_context` 还是 `Context::into_user_context`。
+暂无。
 
 ## 验证
 

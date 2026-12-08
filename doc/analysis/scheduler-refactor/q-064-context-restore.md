@@ -1,5 +1,5 @@
 ---
-status: draft
+status: concluded
 applies_to:
   - src/interface.rs
   - src/main_loop.rs
@@ -8,7 +8,7 @@ applies_to:
 
 # Q-064：K 恢复使用哪个上下文接口
 
-> 本文分析 `run_shadow_task` 恢复 K 保存的用户 trap 上下文时，应使用 `Task::restore_context` 还是 `Context::into_user_context`。结论是建议保留 `Context::into_user_context` 给 K 使用，但 Q-064 尚未关闭，需与 OS 实现确认。
+> 本文分析 `run_shadow_task` 恢复 K 保存的用户 trap 上下文时使用哪个接口。最终决定：拆分线程/trap 上下文恢复接口，K 与内核任务被 trap 使用 trap 接口，删除 `Context::into_user_context`；Q-064 已关闭。
 
 ## 问题
 
@@ -57,22 +57,26 @@ applies_to:
   - `current_stack` 要设为 K 的栈；用户栈由 K 的 trap 上下文恢复。
 - 适用条件：保留 `Context::into_user_context`，只删除“内核直接运行普通用户线程”的 `krun_utask`/`run_thread_into_user` 路径；K 是它唯一的调用者。
 
-## 建议
+## 最终决定
 
-建议采用**方案 B**：
+采用“拆分恢复接口”的方案，而不是保留 `into_user_context` 或让 `restore_context` 猜类型：
 
-- `Context::into_user`：签名不变，语义改为进入 `uschedule` 第 1 步。
-- `Context::into_user_context`：**保留**，契约改为“参数指向保存用户上下文的 `Task`；用于 K 的 trap 上下文恢复；不切换地址空间，调用前必须设置 `CURRENT_VSPACE` 和 `CURRENT_TASK`”。
-- 删除 `run_thread_into_user`/`krun_utask`（普通用户线程不再由内核直接恢复），但保留 `into_user_context` 供 `run_shadow_task` 使用。
-- `run_shadow_task`：`current_stack = K` 的栈 → K `Running` → `CURRENT_TASK = U` → 确保 `CURRENT_VSPACE = K.pid` → `Context::into_user_context(K)`。
-
-这样 `Task::restore_context` 仍是“同特权级恢复”，`Context::into_user_context` 是“进入用户态”，两者职责不重叠。若 OS 侧希望只保留一个接口，则应明确选择方案 A，并把 `restore_context` 的契约改成“可跨特权级恢复”，同时删除 `into_user_context`；但这会扩大 `Task` 的语义，需单独评审。
+- `Task::restore_thread_context()`：恢复线程上下文，同特权级。
+- `Task::restore_trap_context()`：恢复 trap 上下文，执行 `sret`/`iret`；恢复后的特权级由保存的上下文决定。
+- 新增 `Task::is_trap_context()`：`run_task` 据此选择上述两个接口，避免 OS 按 TCB 类型猜语义。
+- `Context::into_user_context`：删除，其功能由 `Task::restore_trap_context()` 替代。
+- K 恢复：`run_shadow_task` 调用 `K.restore_trap_context()`；K 固定是 trap 上下文，不需要查询。
+- 内核任务被 trap：`run_task` 的线程分支在 `is_trap_context()` 为真时调用 `restore_trap_context()`，否则调用 `restore_thread_context()`。
+- 地址空间切换：K 的恢复路径在 `kschedule` 的 K `Ready` 分支中按 K.pid 切换地址空间并更新 `CURRENT_VSPACE`，与“内核任务选择后的地址空间切换”对应；`restore_trap_context` 本身不切换地址空间。
+- `run_shadow_task` 顺序：回收空栈 → `current_stack = K` 的栈 → K `Running` → `CURRENT_TASK = U` → `K.restore_trap_context()`。
 
 ## 待确认
 
-- `into_user_context` 的 OS 实现是否确实使用传入的 `Task` 指针，而不是 `get_current_task()`；若不是，需修改实现或接口。
-- `CURRENT_VSPACE`/地址空间切换由 `kschedule` 的 K `Ready` 分支还是 `run_shadow_task` 负责；两者只能选一个，且必须在 `into_user_context` 前完成。
-- K 的栈与用户栈的切换边界：`current_stack = K` 的栈后，`into_user_context` 恢复用户 SP；需确认 K 的栈不会被用户上下文覆盖。
+- `Task::is_trap_context()` 的命名/实现方式；若 OS 已有等价信息，可映射到该接口。
+- `restore_trap_context` 的契约：不切换地址空间、不设置当前栈；调用前由 `kschedule`/`run_shadow_task` 设置 `CURRENT_VSPACE`、`CURRENT_TASK` 和 `current_stack`。
+- K 的地址空间切换放在 `kschedule` 的 K `Ready` 分支；`switch_vspace(K.pid())` 与 `CURRENT_TASK` 的先后顺序按现有 `switch_vspace` 约定核对。
+- `restore_trap_context` 在 32 位目标上的 `sret`/`iret` 差异需按架构实现。
+- Q-003 原结论“保持 `restore_context` 不改名”被本决定部分覆盖：`restore_context` 拆为 `restore_thread_context`/`restore_trap_context`，其余 `Task` 接口不变。
 
 ## 相关文档
 

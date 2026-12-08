@@ -95,7 +95,7 @@ K 的 `TaskState` 同时表示 trap 处理状态和 K 的生命周期：
 4. 以 K 为 `CURRENT_TASK` 进入内核调度器，可能选择 `trap_handler`，也可能选择优先级更高的内核任务。
 5. `trap_handler` 处理 trap；handler 不允许阻塞，阻塞式操作新建任务。
 6. handler 完成后把 K 置为 `Ready`。
-7. 内核调度循环优先直接恢复 K（Q-049）：在`run_shadow_task`中，`CURRENT_TASK = U`，K 变为 `Running`（无 K），恢复 U 的上下文。
+7. 内核调度循环优先直接恢复 K（Q-049）：在`run_shadow_task`中，`CURRENT_TASK = U`，K 变为 `Running`（无 K），调用 `K.restore_trap_context()` 恢复 U 的上下文；地址空间已在 `kschedule` 的 K `Ready` 分支切换。
 8. U 继续运行。
 
 详细路径见[全局调度循环图](<scheduling-loop/任务切换模型-全局简化图（0003新版）.drawio>)[trap入口图](<scheduling-loop/任务切换模型-trap入口（0003新版）.drawio>)、[trap_entry 图](<scheduling-loop/任务切换模型-trap_entry（0003新版）.drawio>)、[kschedule 图](<scheduling-loop/任务切换模型-kschedule（0003新版）.drawio>)、[trap_handler 图](<scheduling-loop/任务切换模型-trap_handler（0003新版）.drawio>)、[run_shadow_task 图](<scheduling-loop/任务切换模型-run_shadow_task（0003新版）.drawio>)
@@ -105,7 +105,7 @@ K 的 `TaskState` 同时表示 trap 处理状态和 K 的生命周期：
 - **I-01 上下文归属**：中断上下文保存在 K 的 TCB，不保存在 U 的 TCB。
 - **I-02 任务归属**：K 在内核调度器，U 在用户调度器；不因中断改变 U 的用户任务身份。
 - **I-03 地址空间**：K 在保存期间使用 U 所在进程的 pid/地址空间。
-- **I-04 恢复方式**：恢复 U 时使用 `run_shadow_task`，不使用普通 `run_task`；恢复前 `CURRENT_TASK` 必须指回 U。
+- **I-04 恢复方式**：恢复 U 时使用 `run_shadow_task`，不使用普通 `run_task`；恢复前 `CURRENT_TASK` 必须指回 U，然后调用 `K.restore_trap_context()`（不是 `restore_thread_context()`）。
 - **I-05 K 状态**：K 的 `TaskState` 按 `Blocked → Ready → Running（无 K）` 维护；K 不进入就绪队列。
 - **I-06 直接恢复**：`trap_handler` 完成后直接恢复 K，同一核心不出现多个此类 K；代价是没有抢占语义。
 
@@ -168,10 +168,13 @@ K 的 `TaskState` 同时表示 trap 处理状态和 K 的生命周期：
 | 旧 | 新 | 理由 |
 |---|---|---|
 | OS trap 入口只能取得 `CURRENT_TASK`（用户任务 U） | 新增只读 API `current_shadow_task() -> *mut ()`，返回当前 CPU 的 K | OS 需要把 trap 上下文保存到 K，而不是 U 的 TCB；K 不放入 VVAR |
+| `Task::restore_context()` 通用恢复 | 拆分为 `restore_thread_context()` 和 `restore_trap_context()` | K 和内核任务被 trap 均用 trap 接口执行 `sret`；线程上下文用线程接口；避免 OS 按 TCB 猜类型（Q-064） |
+| 无上下文类型查询 | 新增 `Task::is_trap_context()` | `run_task` 选择恢复接口；K 固定使用 `restore_trap_context()` |
+| `Context::into_user_context(task)` | 删除 | 功能由 `Task::restore_trap_context()` 替代 |
 
 ## 未决 Q
 
-- Q-064：`run_shadow_task` 恢复 K 的用户 trap 上下文时，用 `Task::restore_context` 还是 `Context::into_user_context`。
+暂无。
 
 ## 相关决定
 

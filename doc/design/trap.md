@@ -82,6 +82,7 @@ trap_handler
 - **I-09 队列满**：`TrapWaitQueue` 满时直接 panic（Q-057）。
 - **I-10 任务清理**：`Task::dealloc` 只在任务按状态机到达 `Exited` 后调用；OS 也按状态机维护时，任务不在其它队列，也不持有调度器锁（Q-032）。
 - **I-11 用户栈**：`Context::into_user` 的接口不变；用户态栈池由调度模块管理，调度模块按 per-CPU 获取栈后传入 `into_user`（Q-035）。
+- **I-12 上下文恢复接口**：K 和内核任务被 trap 的恢复都使用 `Task::restore_trap_context()`（执行 `sret`，特权级由保存的上下文决定）；普通线程使用 `restore_thread_context()`；`Context::into_user_context` 删除（Q-064）。
 
 用户栈池的同步前提：
 
@@ -117,7 +118,7 @@ trap_handler
 ## 实现约束
 
 - Q-016 已关闭：沿用临时设计；多核情况下 `thread_entry` 进入调度器时切换到空栈。
-- Q-057/Q-035/Q-032/Q-061/Q-063 已关闭，结论见 I-09/I-10/I-11、handler 预创建规则和“idle 由 OS 实现”。
+- Q-057/Q-035/Q-032/Q-061/Q-063/Q-064 已关闭，结论见 I-09–I-12、handler 预创建规则和“idle 由 OS 实现”。
 
 ## 验证
 

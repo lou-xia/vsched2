@@ -4,6 +4,6 @@
 
 | 计划 | 状态 | 当前切片 | 阻塞 Q |
 |---|---|---|---|
-| [0003-scheduler-refactor](0003-scheduler-refactor/README.md) | draft | 阶段 B 完成、design 已 decided；先确认 Q-064 再生成 C 切片 | Q-064 |
+| [0003-scheduler-refactor](0003-scheduler-refactor/README.md) | draft | 阶段 B 完成、design 已 decided、Q 全部关闭；C 切片待生成 | — |
 
 当前只有 0003；后续计划按 `0004-...` 递增。已完成的计划进 `archive/`，不在这里保留。

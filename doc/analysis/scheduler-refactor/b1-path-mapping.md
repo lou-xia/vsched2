@@ -12,7 +12,7 @@ applies_to:
 
 > 基线：tag `stage-a-design-closed`（commit `5a8c4f4`）。本文把 A 阶段设计中的入口/出口逐条映射到现行代码，只记录差异，不给出实施步骤；接口细节见 [B2](b2-interface-changes.md)，改动分组见 [B3](b3-change-inventory.md)，验证见 [B4](b4-validation.md)。
 >
-> 2026-12-08 更新：Q-058/Q-059/Q-060/Q-061/Q-062/Q-063/Q-065 已关闭；Q-059 的设计修改在 commit `841d97a`，相关路径已按新设计更新。Q-064 仍为 `leaning`。
+> 2026-12-08 更新：Q-058–Q-065 已全部关闭；Q-059 的设计修改在 commit `841d97a`，相关路径已按新设计更新。
 
 ## 问题与方法
 
@@ -76,10 +76,10 @@ applies_to:
 | 项 | 内容 |
 |---|---|
 | 现行实现 | `kschedule` 循环：`process_schedule` → `ktask_schedule`；返回 2 时 `wait_for_runnable_task` 后重试；没有 K 分支。[main_loop.rs:368](../../../src/main_loop.rs#L368)、[main_loop.rs:576](../../../src/main_loop.rs#L576) |
-| 目标设计 | 更新内核调度器最高优先级；读 K 状态：`Ready` → `run_shadow_task`，`Blocked` → 只选内核任务，`Running` → 进程选择后选内核任务或 `into_user`。[scheduling-loop/design.md:126](../../design/scheduling-loop/design.md) |
-| 差异 | `缺失`。K 分支、`run_shadow_task`、`into_user` 进入用户调度器都不存在；现行 `ktask_schedule` 会代替用户调度器选用户任务，与 I-02 冲突。 |
+| 目标设计 | 更新内核调度器最高优先级；读 K 状态：`Ready` → 按 K.pid 切换地址空间并更新 `CURRENT_VSPACE` → `run_shadow_task`；`Blocked` → 只选内核任务；`Running` → 进程选择后选内核任务或 `into_user`。[scheduling-loop/design.md:126](../../design/scheduling-loop/design.md) |
+| 差异 | `缺失`。K 分支（含 K 的地址空间切换）、`run_shadow_task`、`into_user` 进入用户调度器都不存在；现行 `ktask_schedule` 会代替用户调度器选用户任务，与 I-02 冲突。 |
 | 受影响接口 | `TaskState`、`Context::into_user`、`Scheduler::pop_task`、优先级。 |
-| 关联 Q | Q-064。 |
+| 关联 Q | Q-064 已关闭。 |
 
 ### P-06 `uschedule`
 
@@ -96,7 +96,7 @@ applies_to:
 | 项 | 内容 |
 |---|---|
 | 现行实现 | 协程：按 `stack_status` 取空栈，经 `coroutine_trampoline` 进 `run_coroutine`；线程：取线程栈后 `run_thread`。`run_coroutine` 用 `IrqSave` 恢复/关闭中断、`poll`、按 action 设置状态并 `push_prev_task`。[main_loop.rs:683](../../../src/main_loop.rs#L683)、[main_loop.rs:774](../../../src/main_loop.rs#L774)、[main_loop.rs:888](../../../src/main_loop.rs#L888) |
-| 目标设计 | 线程/协程切换/回收栈；设置 `Running`；线程恢复中断和上下文；协程恢复中断后 `poll`，返回后保存中断并关中断，按 `SchedAction` 设置状态并 `push_prev_task`。[scheduling-loop/design.md:170](../../design/scheduling-loop/design.md) |
+| 目标设计 | 线程/协程切换/回收栈；设置 `Running`；线程恢复中断，按 `is_trap_context()` 选择 `restore_trap_context()` 或 `restore_thread_context()`；协程恢复中断后 `poll`，返回后保存中断并关中断，按 `SchedAction` 设置状态并 `push_prev_task`。[scheduling-loop/design.md:170](../../design/scheduling-loop/design.md) |
 | 差异 | `部分对齐`。主体一致；`IrqSave` 要换成 `Irq` interface；线程栈“若调度器运行在空栈则回收”与现行 `stack_status` 参数需要对齐。 |
 | 受影响接口 | `Irq`、`Task::set/get_irq_state`、栈。 |
 
@@ -105,9 +105,9 @@ applies_to:
 | 项 | 内容 |
 |---|---|
 | 现行实现 | 没有该函数。内核态运行用户任务由 `krun_utask` + `run_coroutine_into_user`/`run_thread_into_user` 完成；内核直接恢复用户任务并设置 `IN_KERNEL = false`。[main_loop.rs:731](../../../src/main_loop.rs#L731)、[main_loop.rs:897](../../../src/main_loop.rs#L897) |
-| 目标设计 | 回收空栈、`current_stack = K` 的栈、K 状态 `Running`、`CURRENT_TASK = U`、恢复 K 保存的用户 trap 上下文。[scheduling-loop/design.md:190](../../design/scheduling-loop/design.md) |
+| 目标设计 | 回收空栈、`current_stack = K` 的栈、K 状态 `Running`、`CURRENT_TASK = U`、调用 `K.restore_trap_context()` 恢复 K 保存的用户 trap 上下文；地址空间由 `kschedule` 的 K `Ready` 分支切换。[scheduling-loop/design.md:190](../../design/scheduling-loop/design.md) |
 | 差异 | `缺失`。`krun_utask` 的职责是“内核选用户任务并直接恢复”，与目标“只恢复 K”不同，不能直接改名复用。 |
-| 受影响接口 | `Context::into_user_context`（Q-064 待定：倾向保留给 K）、`Task::restore_context`、K 的栈。 |
+| 受影响接口 | `Task::restore_trap_context`、`Task::restore_thread_context`、`Task::is_trap_context`；`Context::into_user_context` 删除。 |
 
 ### P-09 `trap_handler`
 
@@ -192,9 +192,9 @@ applies_to:
 |---|---|
 | 现行实现 | `Context::into_user(ustack)` 文档约定“在空栈中进入 `run_task`”；`into_user_context(task)` 用于内核直接恢复用户线程；`trap_type == 2` 返回 `utok_schedule`；汇编有 `raw_utok_schedule`/`raw_krun_utask`。[interface.rs:104](../../../src/interface.rs#L104)、[main_loop.rs:415](../../../src/main_loop.rs#L415)、[arch/riscv.rs:294](../../../src/arch/riscv.rs#L294) |
 | 目标设计 | `kschedule` 通过 `into_user` 进入用户态 `uschedule` 的第 1 步；内核→用户不再由内核选用户任务；`run_shadow_task` 恢复 user trap；`utok_schedule`/`krun_utask` 不再需要。[scheduling-loop/design.md:168](../../design/scheduling-loop/design.md)、[scheduling-loop/design.md:261](../../design/scheduling-loop/design.md) |
-| 差异 | `冲突`。`into_user` 的进入点语义要改；`into_user_context` 是否删除待 Q-064（分析倾向保留给 K）；汇编标签/返回值协议要重写。 |
+| 差异 | `冲突`。`into_user` 的进入点语义要改；`into_user_context` 删除，由 `restore_trap_context` 替代；汇编标签/返回值协议要重写。 |
 | 受影响接口 | `Context::into_user`、`Context::into_user_context`、`arch/riscv.rs`、`arch/x86.rs`。 |
-| 关联 Q | Q-064。 |
+| 关联 Q | Q-064 已关闭。 |
 
 ### P-18 初始化
 
@@ -212,7 +212,7 @@ applies_to:
 | O-01 | 同步 trap：`set_state(Blocked)` → `push_prev_task` → `push_trap` | `set_state(Blocked)` → `push_trap` → `kschedule` | 已解决（Q-059）：`trap_entry` 不再调用 `push_prev_task`，handler 提前置 `Ready` 不会与后续入队冲突。[main_loop.rs:93](../../../src/main_loop.rs#L93) |
 | O-02 | 中断：`push_trap` → `set_state(Ready)` → `push_prev_task` | `set_state(Ready)` → `push_trap` → 放入就绪队列 → `kschedule` | 已解决（Q-059）：不再经过 `push_prev_task`；中断任务直接进入就绪队列。 |
 | O-03 | `kschedule` 内循环等待并重试 | `kschedule` 单次选择，无任务时由 OS idle 任务承担等待 | 现行 `wait_for_runnable_task` 与 Q-018 冲突；Q-063 已关闭（idle 由 OS 实现）。 |
-| O-04 | `utask_schedule` 先比较“是否本进程”，再由 kschedule 选用户任务 | `uschedule` 先比较当前/全局，再取任务 | 现行“内核替用户选任务”与 I-02 冲突；Q-064 仍 `leaning`。 |
+| O-04 | `utask_schedule` 先比较“是否本进程”，再由 kschedule 选用户任务 | `uschedule` 先比较当前/全局，再取任务 | 现行“内核替用户选任务”与 I-02 冲突；Q-064 已关闭。 |
 
 ## 覆盖检查
 
@@ -239,7 +239,7 @@ applies_to:
 
 - 目标设计的主干路径中，`thread_entry` 和 `run_task` 的协程部分最接近现状；`kschedule`/`uschedule`/`run_shadow_task`/用户 trap 入口/接收队列基本缺失。
 - 仍有两处属于“顺序或所有权冲突”，不能按现状改名实现：内核替用户选任务（O-04）、事件源/trap 队列接入（P-14）。同步 trap 的入队顺序（O-01）已由 Q-059 的 `trap_entry` 修改解决。
-- Q-058/Q-059/Q-060/Q-061/Q-062/Q-063/Q-065 已关闭；仅 Q-064（K 恢复使用 `Task::restore_context` 还是 `Context::into_user_context`）仍为 `leaning`。
+- Q-058–Q-065 已全部关闭；`Task` 恢复接口拆分为 `restore_thread_context`/`restore_trap_context`，新增 `is_trap_context`，删除 `into_user_context`。
 - 所有 `design/` 文档已按用户确认标为 `decided`；`decided` 表示目标已批准，剩余 P1 项在对应 C 切片前关闭。
 
 ## 相关文档

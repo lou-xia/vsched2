@@ -8,7 +8,7 @@
 - `leaning`：有倾向，未拍板。
 - `decided`：已决定；`详见` 指向 decision/design。
 - `dropped`：考虑过并放弃；保留，记录负结论。
-- 当前阶段：阶段 B 差异分析完成，设计文档已标 `decided`；仅 Q-064 待关闭，关闭后再生成 C 实施切片。
+- 当前阶段：阶段 B 差异分析完成，设计文档已标 `decided`；Q-058–Q-065 已全部关闭，待生成 C 实施切片。
 - 优先级：`P0` 不解决就无法写当前切片的 design/plan；`P1` 当前切片可绕过、但下一片前必须解决；`P2` 重构完成前；`P3` 清理/以后。
 - 排序：`## Open`（open/leaning）按主题分节，每个主题内先 `P0 → P3`、同优先级按 `Q-ID` 升序；`## Closed`（decided/dropped）是单表，不按主题分节，整表先 `P0 → P3`、再按 `Q-ID` 升序。
 - P0 速查：暂无。
@@ -24,7 +24,7 @@
 
 | ID | 优先级 | 问题 | 类型 | 影响 | 现状/倾向 | 阻塞谁 | 详见 | 状态 |
 |---|---|---|---|---|---|---|---|---|
-| Q-064 | P1 | `Context::into_user` 是否确认签名不变、语义改为进入 `uschedule` 第 1 步？K 恢复使用 `Task::restore_context` 还是 `Context::into_user_context`？ | 接口 | `Context`/OS 汇编入口 | 已确认 `into_user` 语义；倾向保留 `into_user_context` 供 K 使用，删除普通用户线程的 `krun_utask`/`run_thread_into_user`；待 OS 确认实现是否使用传入的 Task 指针 | G6/G10 | [Q-064 分析](analysis/scheduler-refactor/q-064-context-restore.md)、[B2·C-01/C-02](analysis/scheduler-refactor/b2-interface-changes.md) | leaning |
+
 
 ### 可重入与并发
 
@@ -69,7 +69,7 @@
 | Q-059 | P0 | `trap_entry` 中“入队 `TrapItem`”与 `push_prev_task` 的先后应该是什么？ | 并发 | trap 队列/状态/重复唤醒 | 不再统一进入 `push_prev_task`：内核态中断任务在入队后直接放入就绪队列，参数 2 直接进入 `kschedule`，避免 handler 提前唤醒；设计图已同步 | — | [设计·调度循环](design/scheduling-loop/design.md) | decided |
 | Q-062 | P0 | 跨进程发送方如何取得目标任务优先级，以更新接收队列优先级？ | 设计 | 接收队列/进程选择/无在线任务 | 本次调度模块不规定发送方如何取得优先级，也不解析消息内容；由进程自行约定，例如把优先级作为消息的一部分传递 | — | [设计·跨进程唤醒](design/cross-process-wake.md#优先级更新协议) | dropped |
 | Q-001 | P1 | `TaskState::Blocking` 能否删除？删除后如何避免“已入阻塞队列但未保存上下文”的竞态？ | 设计 | 状态机/接口 | 已在“清晰调度器边界修改”中删除 Blocking；代码残留由额外步骤清理 | — | [方案2流程图](<design/task-model/任务及其状态变化流程图（新版，方案2）.drawio>) | decided |
-| Q-003 | P1 | 任务接口是否按 `数据结构修改` 收窄/改名（`set_state`、`is_coroutine`、`resched`、`restore_context`）？ | 接口 | `Task` trait/OS 适配 | 不需要；保持现有 `Task` 接口，不按草案收窄/改名 | — | [数据结构修改·任务](<draft/新版设计/数据结构修改.md#任务>) | dropped |
+| Q-003 | P1 | 任务接口是否按 `数据结构修改` 收窄/改名（`set_state`、`is_coroutine`、`resched`、`restore_context`）？ | 接口 | `Task` trait/OS 适配 | 不需要按草案整体收窄/改名；Q-064 已单独将 `restore_context` 拆为 `restore_thread_context`/`restore_trap_context` 并新增 `is_trap_context`，其余接口保持不变 | — | [数据结构修改·任务](<draft/新版设计/数据结构修改.md#任务>)、[Q-064](questions.md) | dropped |
 | Q-008 | P1 | 可重入判定标准的 P3/P4 是什么？ | 设计 | 可重入评审 | P3/P4 没有内容，删除 | — | [可重入·判定标准](<draft/可重入分析/调度器可重入设计文档.md#状态一致判定标准>) | dropped |
 | Q-009 | P1 | 上下文栈的结构、同步、容量、恢复顺序？恢复时的拷贝能否优化掉？ | 设计 | 上下文栈/可重入 | 使用影子任务后不再需要上下文栈 | — | [设计·内核影子任务](design/kernel-shadow-task.md) | dropped |
 | Q-010 | P1 | 任务状态是否作为上下文的一部分，随嵌套现场保存/恢复？ | 设计 | 状态覆盖 | 使用影子任务后不再需要嵌套现场 | — | [设计·内核影子任务](design/kernel-shadow-task.md) | dropped |
@@ -100,6 +100,7 @@
 | Q-060 | P1 | 接收方通过 `Task` 接口把 `u64` 唤醒数据写入 TCB 的方法名/签名/读写语义/原子性是什么？是否需要 getter？ | 接口 | `Task`/OS 适配/接收队列 | 只需 `Task::set_wake_data(u64)`，不提供 getter；任务从自身 TCB 读取；写入必须是单次原子 `u64` 写 | — | [设计·跨进程唤醒](design/cross-process-wake.md)、[设计·通信](design/communication.md) | decided |
 | Q-061 | P1 | 跨 vspace trap 的新建任务是否由 `TrapInfo::new_handler` 创建？它是否属于“每 CPU 预创建 handler”池？如何避免重复创建和生命周期错误？ | 接口 | `TrapInfo`/初始化/handler 生命周期 | 由 `TrapInfo::new_handler` 创建，属于预创建池；只在内核启动阶段为每个 CPU 创建一个，后续不再创建，只唤醒 | — | [设计·trap](design/trap.md)、[设计·调度循环](design/scheduling-loop/design.md) | decided |
 | Q-063 | P1 | 删除 `SCHEDULER_WAIT_CONTEXT` 后，idle 任务如何创建、优先级/栈如何设置、空闲时如何被 trap/时钟中断唤醒？ | 设计 | 空闲等待/初始化/栈 | idle 任务不由调度器管理，由 OS 自行实现；调度模块只删除等待上下文相关路径 | — | [设计·调度循环](design/scheduling-loop/design.md)、[设计·内核影子任务](design/kernel-shadow-task.md) | decided |
+| Q-064 | P1 | `Context::into_user` 是否确认签名不变、语义改为进入 `uschedule` 第 1 步？K 恢复使用 `Task::restore_context` 还是 `Context::into_user_context`？ | 接口 | `Context`/OS 汇编入口 | `into_user` 签名不变、进入 `uschedule` 第 1 步；`restore_context` 拆为 `restore_thread_context`/`restore_trap_context`，新增 `is_trap_context`；删除 `into_user_context`；K 在 `kschedule` 切换地址空间后用 `restore_trap_context` | — | [Q-064 分析](analysis/scheduler-refactor/q-064-context-restore.md)、[B2·C-01/C-02](analysis/scheduler-refactor/b2-interface-changes.md) | decided |
 | Q-065 | P1 | 接收队列在 VVAR 中的布局、容量、按 pid 索引方式是什么？安全边界如何落实？ | 设计 | VVAR/接收队列/初始化 | 每进程一条无锁队列 + 一个优先级字段；建议独立 `RECEIVE_QUEUES` 数组按 pid 索引，不塞入 `ProcessInfo`；容量默认 16；满时插入接口返回失败；VVAR 全局可写，安全边界是 API 约定而非硬件隔离 | — | [设计·跨进程唤醒·接收队列布局](design/cross-process-wake.md#接收队列布局q-065) | decided |
 | Q-002 | P2 | “事件源”接口是否改名？改成什么？ | 接口 | 接口/OS 适配 | 事件源已删除；旧问题关闭 | — | [0003 计划](plans/0003-scheduler-refactor/README.md) | dropped |
 | Q-004 | P2 | 删除 `TrapInfo::new_handler` / `IdleHandler` 后，trap 处理任务和 `SCHEDULER_WAIT_CONTEXT` 如何创建？ | 接口 | trap/初始化 | 不删除；保留 `new_handler` / `IdleHandler` | — | [0003 计划](plans/0003-scheduler-refactor/README.md) | decided |

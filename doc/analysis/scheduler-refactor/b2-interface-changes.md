@@ -10,7 +10,7 @@ applies_to:
 
 # B2：接口变更表
 
-> 本文是 C 阶段实施前的**评审提案**，不是已经批准的决定。Q-058–Q-063、Q-065 已关闭；仅 Q-064 仍为 `leaning`。其余带“待确认”的项在改代码前需要逐项确认。
+> 本文是 C 阶段实施前的**评审提案**，不是已经批准的决定。Q-058–Q-065 已全部关闭；其余带“待确认”的项在改代码前需要逐项确认。
 
 ## 问题与方法
 
@@ -32,6 +32,8 @@ applies_to:
 | T-04 | `pid()`/`set_pid()` 表示任务所属地址空间 | 不变；K 使用被中断用户任务 U 的 pid | K 的归属与恢复路径 | `Task` 实现；K 的创建 | 语义 |
 | T-05 | `is_kernel()` 表示任务特权级 | 不变；K 必须是内核任务 | 区分 K 与普通内核任务、决定 `push_prev_task` 的去向 | `Task` 实现 | 语义 |
 | T-06 | `dealloc()` 无额外约定 | 不变：只在任务按状态机到达 `Exited` 后调用；OS 维护时任务不在队列/不持锁 | Q-032 | `Task` 实现的释放逻辑 | 语义 |
+| T-07 | `restore_context()` 同时用于线程上下文和 trap 上下文 | 拆分为 `restore_thread_context()`（同特权级）和 `restore_trap_context()`（执行 `sret`/`iret`） | Q-064：避免 OS 按 TCB 类型猜语义 | `Task` 实现；`run_task`/`run_shadow_task` 调用点 | 签名/语义 |
+| T-08 | 没有上下文类型查询 | 新增 `is_trap_context(&self) -> bool` | `run_task` 选择 `restore_trap_context` 还是 `restore_thread_context`；K 固定为 trap | `Task` 实现；OS 保存上下文时维护该信息 | 新增 |
 
 **说明**：T-03 已确定为只提供 `set_wake_data(u64)`、不提供 getter，任务从自身 TCB 读取。`u64` 单次原子写以 64 位目标为前提；若支持 32 位目标，需要另定原子写方案或排除该目标。
 
@@ -40,10 +42,10 @@ applies_to:
 | 编号 | 旧 | 新 | 理由 | 受影响 OS 代码 | 级别 |
 |---|---|---|---|---|---|
 | C-01 | `into_user(ustack: usize)`：文档约定“在空栈中进入 `run_task`” | 签名不变；约定改为“在空栈中进入 `uschedule` 第 1 步” | 目标设计由内核选进程后进入用户调度器，不再由内核替用户选任务；`kschedule` 明确从第 1 步进入 | OS 的 `Context::into_user` 汇编/入口实现；`uschedule` 入口参数 | 语义；Q-064 |
-| C-02 | `into_user_context(task: *const ())`：内核直接恢复用户线程上下文 | 删除“普通用户线程由内核直接恢复”的路径；`into_user_context` 是否保留给 K 待 Q-064 确认（分析倾向保留） | 目标路径统一为 `kschedule → into_user → uschedule → run_task`；但 `run_shadow_task` 可能需要它恢复 K 的用户 trap 上下文 | OS 删除 `run_thread_into_user`；若保留，改契约供 K 使用 | 删除/保留待确认；Q-064 |
+| C-02 | `into_user_context(task: *const ())`：内核直接恢复用户线程上下文 | 删除 | 目标路径统一为 `kschedule → into_user → uschedule → run_task`；K 的用户 trap 上下文改由 `Task::restore_trap_context()` 恢复 | OS 删除 `run_thread_into_user` 和 `into_user_context` 实现 | 删除；Q-064 |
 | C-03 | `into_kernel()`：进入 `trap_entry` 参数 2，后续走 `utok_schedule` | 签名不变；约定为进入 `trap_entry` 参数 2，后续走 `kschedule` | 目标没有 `utok_schedule`；用户态主动陷入内核后直接由内核调度 | OS 的 `into_kernel` 入口实现不变；共享代码改跳转 | 语义 |
 
-**说明**：C-01 只改语义、不改签名，因此容易被忽略；OS 侧如果把 `into_user` 的返回地址写死到 `run_task`，必须同步改。C-02 原计划是删除，但 K 的恢复可能需要 `into_user_context`；Q-064 分析倾向于“保留给 K、删除普通用户线程直接恢复路径”，待 OS 确认。
+**说明**：C-01 只改语义、不改签名，因此容易被忽略；OS 侧如果把 `into_user` 的返回地址写死到 `run_task`，必须同步改。C-02 已确认删除：K 的恢复改用 `Task::restore_trap_context()`，不再保留 `into_user_context`。
 
 ## 3. `TrapInfo` 接口
 
@@ -117,13 +119,7 @@ applies_to:
 
 **说明**：N-01 的 per-CPU 用户栈池到底在 `kernel_init_*` 还是 `process_init` 创建，取决于它属于内核私有数据还是用户 vDSO 私有数据。I-11 说“由调度模块管理、按 per-CPU 获取”，没有说存放位置；B3 把它列为依赖项。
 
-## 设计缺口（B 阶段新发现）
-
-| Q | 缺口 | 为什么阻塞 | 关联 |
-|---|---|---|---|
-| Q-064 | `into_user` 进入点语义，以及 K 恢复使用 `Task::restore_context` 还是 `Context::into_user_context` | 影响 OS 入口汇编；不确认就无法改 `kschedule`/`uschedule` 的进入协议 | C-01、C-02 |
-
-已关闭：
+## 已关闭的设计缺口
 
 | Q | 结论 | 详见 |
 |---|---|---|
@@ -134,14 +130,14 @@ applies_to:
 | Q-061 | 由 `TrapInfo::new_handler` 创建，属于预创建池；每 CPU 仅初始化时创建一个，之后只唤醒 | [trap.md](../../design/trap.md)、[scheduling-loop/design.md](../../design/scheduling-loop/design.md) |
 | Q-063 | idle 任务不由调度器管理，由 OS 自行实现 | [scheduling-loop/design.md](../../design/scheduling-loop/design.md)、[kernel-shadow-task.md](../../design/kernel-shadow-task.md) |
 | Q-065 | 每进程无锁队列 + 优先级字段；独立 `RECEIVE_QUEUES` 数组按 pid 索引；容量默认 16；满时返回失败；VVAR 安全边界是 API 约定 | [cross-process-wake.md](../../design/cross-process-wake.md#接收队列布局q-065) |
+| Q-064 | `into_user` 签名不变、进入 `uschedule` 第 1 步；`restore_context` 拆为 `restore_thread_context`/`restore_trap_context`，新增 `is_trap_context`；删除 `into_user_context`；K 在 `kschedule` 切换地址空间后用 `restore_trap_context` | [Q-064 分析](q-064-context-restore.md)、[scheduling-loop/design.md](../../design/scheduling-loop/design.md) |
 
 ## 结论
 
-- 真正会改变 OS 代码的接口有 5 组：`Task`（T-01/T-02/T-03）、`Context`（C-01/C-02）、`TrapInfo`（R-01/R-03/R-05）、`Irq`（I-01/I-02）、初始化/唤醒 API（N-01–N-05、E-06/E-07）。
+- 真正会改变 OS 代码的接口有 5 组：`Task`（T-01/T-02/T-03/T-07/T-08）、`Context`（C-01/C-02）、`TrapInfo`（R-01/R-03/R-05）、`Irq`（I-01/I-02）、初始化/唤醒 API（N-01–N-05、E-06/E-07）。
 - 内部结构变更集中在事件源删除、trap 队列重写、接收队列新增、per-CPU 栈池；它们本身不改 OS 签名，但会改变调用顺序和初始化时机。
-- Q-058/Q-059/Q-062 已关闭：K 通过 `current_shadow_task()` 获取；`trap_entry` 不再调用 `push_prev_task`；发送方优先级来源由进程约定。
-- 仅 Q-064（K 恢复接口）仍为 `leaning`；Q-060/Q-061/Q-063/Q-065 已关闭。
-- `design/` 已按用户确认标为 `decided`；仅 Q-064 在对应 C 切片前关闭。
+- Q-058–Q-065 已全部关闭：K 通过 `current_shadow_task()` 获取；`trap_entry` 不再调用 `push_prev_task`；`Task` 恢复接口拆分；发送方优先级来源由进程约定；idle 由 OS 实现；接收队列布局已定。
+- `design/` 已按用户确认标为 `decided`。
 
 ## 相关文档
 

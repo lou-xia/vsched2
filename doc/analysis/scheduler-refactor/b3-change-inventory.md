@@ -26,7 +26,7 @@ applies_to:
 
 | 组 | 内容 | 主要代码锚点 | 前置 | 可并行 | 独立编译/验证 | 外部接口评审 |
 |---|---|---|---|---|---|---|
-| G0 | 确认 B 发现的剩余设计缺口（仅 Q-064）；其余 Q-058–Q-063、Q-065 已关闭，design 已标 `decided` | `design/`、`questions.md` | — | 与 G1 的部分内部准备可并行 | 不涉及代码 | 需要确认 Q-064 |
+| G0 | B 发现的 Q-058–Q-065 已全部关闭，design 已标 `decided`；无剩余设计缺口 | `design/`、`questions.md` | — | — | 不涉及代码 | 无 |
 | G1 | `Irq` interface 与共享代码替换 | [interface.rs:72](../../../src/interface.rs#L72)、[api.rs:436](../../../src/api.rs#L436)、[main_loop.rs:787](../../../src/main_loop.rs#L787)、[trap_wait_queue.rs:117](../../../src/schedule/trap_wait_queue.rs#L117) | G0 的 I-01/I-02 已确认 | 与 G8 可并行（G8 先用现有 IRQ，G1 后替换） | 可编译；用户态 no-op / 内核态嵌套 restore 可走查 | I-01/I-02/I-04 |
 | G2 | `Task`/`TrapInfo` 接口基线：`usize` IRQ state、删除 `Blocking`、唤醒数据、`from_task(K)`、`new_handler` 语义 | [interface.rs:226](../../../src/interface.rs#L226)、[interface.rs:129](../../../src/interface.rs#L129)、[block_queue.rs:313](../../../src/block_and_wake/block_queue.rs#L313) | G0 的 T-02/T-03/R-01/R-03 已确认；G1 | 与 G3 可并行 | 只改接口会破坏 OS 适配；需与 OS 桩一起编译，不能独立运行 | T-02/T-03/R-01/R-03 |
 | G3 | 删除事件源；`Scheduler` 只保留就绪队列；`ReadyQueue` 去 vtable | [scheduler.rs:52](../../../src/schedule/scheduler.rs#L52)、[scheduler.rs:102](../../../src/schedule/scheduler.rs#L102)、[event_source.rs:119](../../../src/schedule/event_source.rs#L119)、[ready_queue.rs:69](../../../src/schedule/ready_queue.rs#L69) | G0 的 E-01–E-03 已确认 | 与 G2 可并行 | 可编译；基本调度/就绪队列可走查；trap 队列需临时直连 | 无 OS 签名变化；`user_init` 受影响 |
@@ -36,13 +36,13 @@ applies_to:
 | G7 | 接收队列与唤醒数据：VVAR 布局、`ReceiveQueue`、`wake_task` 数据、`Task` 写 TCB | [block_queue.rs:288](../../../src/block_and_wake/block_queue.rs#L288)、[current.rs:24](../../../src/current.rs#L24)、[cross-process-wake.md:41](../../design/cross-process-wake.md) | G2、G3；Q-060/Q-062/Q-065 已关闭 | 与 G4 可并行 | 需要合成生产者/消费者场景；仓库内无自动测试 | T-03、E-07/E-08 |
 | G8 | 用户栈池 per-CPU 同步 | [current.rs:126](../../../src/current.rs#L126)、[stack/handler.rs:92](../../../src/stack/handler.rs#L92)、[api.rs:414](../../../src/api.rs#L414) | G0 的 S-01 方向已确认 | 与 G1 可并行 | 可编译；线程/协程/多核栈切换可走查 | S-01（结构，非 OS 签名） |
 | G9 | 删除 `SCHEDULER_WAIT_CONTEXT`；idle 由 OS 实现，调度器不管理 | [main_loop.rs:438](../../../src/main_loop.rs#L438)、[current.rs:31](../../../src/current.rs#L31)、[api.rs:50](../../../src/api.rs#L50) | G6；Q-063 已关闭 | 与 G11 可并行 | 无任务/WFI/时钟中断唤醒可走查 | N-01 |
-| G10 | `Context`/汇编/OS 约定：`into_user` 进 `uschedule`、处理 `into_user_context`（Q-064：倾向保留给 K）、删除 `utok_schedule`/`krun_utask` | [interface.rs:104](../../../src/interface.rs#L104)、[main_loop.rs:415](../../../src/main_loop.rs#L415)、[main_loop.rs:731](../../../src/main_loop.rs#L731)、[arch/riscv.rs:294](../../../src/arch/riscv.rs#L294) | G4、G6；G0 的 Q-064 | OS 侧改动与 G5/G6 可并行 | 需要与 OS 一起编译；汇编标签/返回值需逐条核对 | C-01/C-02/C-03 |
+| G10 | `Context`/汇编/OS 约定：`into_user` 进 `uschedule`、删除 `into_user_context`、拆分 `restore_*`、删除 `utok_schedule`/`krun_utask` | [interface.rs:104](../../../src/interface.rs#L104)、[main_loop.rs:415](../../../src/main_loop.rs#L415)、[main_loop.rs:731](../../../src/main_loop.rs#L731)、[arch/riscv.rs:294](../../../src/arch/riscv.rs#L294) | G4、G6；Q-064 已关闭 | OS 侧改动与 G5/G6 可并行 | 需要与 OS 一起编译；汇编标签/返回值需逐条核对 | C-01/C-02/C-03、T-07/T-08 |
 | G11 | 初始化/进程生命周期：K、handler、栈池、接收队列、`process_drop` 约定 | [api.rs:41](../../../src/api.rs#L41)、[api.rs:153](../../../src/api.rs#L153)、[api.rs:185](../../../src/api.rs#L185) | G1–G10 | 最后 | 初始化顺序/重复初始化/销毁可走查 | N-01–N-05 |
 
 ## 依赖关系
 
 ```text
-G0 剩余设计缺口
+G0 设计已收束
  ├─> G1 Irq
  │    ├─> G2 Task/TrapInfo 基线 ──> G4 影子任务 ──> G5 trap handler ──┐
  │    └─> G8 栈池（可先用现有 IRQ，再随 G1 替换）                      │
@@ -102,7 +102,7 @@ G0 剩余设计缺口
 | G1 | `Irq` vtable 初始化 | 内核/用户各自的初始化点；用户态 no-op 是否真的不需要保存状态。 |
 | G2 | `Task::set/get_irq_state`、`TaskState::Blocking`、唤醒数据、`TrapInfo::from_task/new_handler` | 签名和语义；OS 实现改动量。 |
 | G7 | `wake`/`wake_task` | 是否给 `wake_task` 加 `data` 参数；是否保留旧签名；跨进程/本进程是否同一路径。 |
-| G10 | `Context::into_user`、`into_user_context` | `into_user` 语义变更；`into_user_context` 保留/删除待 Q-064；OS 汇编入口适配。 |
+| G10 | `Context::into_user`、`Context::into_user_context`、`Task::restore_*` | `into_user` 语义变更；`into_user_context` 删除；`restore_context` 拆分；OS 汇编入口适配。 |
 | G11 | `kernel_init_*`/`process_init`/`user_init`/`process_drop` | 新增初始化职责和销毁约定。 |
 
 ## 结论
@@ -110,7 +110,7 @@ G0 剩余设计缺口
 - 依赖的主干是“IRQ → 接口基线 → 影子任务 → handler → 调度循环 → 初始化”；事件源删除和接收队列是两条可并行的输入，但都必须在调度循环重构前完成。
 - 最容易被低估的是 G10：`into_user` 只改语义不改签名，但 OS 汇编入口不改就无法进入 `uschedule` 第 1 步；它应该与 G4/G6 一起排，而不是留到最后。
 - G8 可以早做，但 `StackHandler::set_current_stack` 的跨 CPU 检查在 per-CPU 锁下需要重新设计，不能只把一把锁拆成多把锁。
-- G0 不是形式步骤：Q-064 不确认，G10 的实现只能靠临时假设，后续会返工；其余 Q 已关闭。
+- G0 已完成：Q-058–Q-065 全部关闭；G10 的接口语义已确定。
 
 ## 相关文档
 

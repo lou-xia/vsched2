@@ -53,6 +53,7 @@ applies_to:
 | 唤醒数据 | 接收方搬运时调用 `set_wake_data(u64)`，目标任务读取 | 读到同一 `u64`；无 torn write | 外部测例 |
 | `from_task(K)` | 用户 trap 时传入 K | 能解析 K 保存的上下文；不访问 U 的 TCB | 走查 |
 | `new_handler` | 初始化时每 CPU 调用一次 | handler 数量 = CPU 数；不再动态增长 | 走查 |
+| 恢复接口拆分 | 线程任务用 `restore_thread_context`，trap 任务用 `restore_trap_context` | 线程同特权级恢复；trap 执行 `sret`，按保存上下文决定特权级；`is_trap_context` 选择正确 | 走查 + 外部测例 |
 
 ### G3 事件源删除
 
@@ -73,6 +74,7 @@ applies_to:
 | 跨 CPU 完成 | handler 在另一 CPU 完成 | 目标 K 由指针确定；目标 CPU 由时钟中断唤醒 | 走查 |
 | K 生命周期 | 多轮 trap | K TCB 复用；每轮从 `Blocked` 开始；不进入就绪队列 | 走查 |
 | K 获取接口 | OS trap 入口调用 `current_shadow_task()` 后保存上下文 | 返回当前 CPU 的 K；用户态不可调用；不经过 VVAR | 走查 |
+| K 恢复接口 | K `Ready` 后由 `kschedule` 切换地址空间，`run_shadow_task` 调 `K.restore_trap_context()` | 地址空间为 K.pid；`CURRENT_TASK=U`；执行 `sret` 返回用户；不调用 `restore_thread_context` | 走查 + 外部测例 |
 
 ### G5 trap 队列与 handler
 
@@ -99,6 +101,7 @@ applies_to:
 | `uschedule` 优先级 | 更新进程最高优先级后比较全局 | 需要时 `into_kernel`；否则取本进程任务 | 走查 |
 | 优先级时机 | `kschedule`/`uschedule` 更新点 | `kschedule` 在进程选择阶段；`uschedule` 在任务选择阶段 | 走查 |
 | trap 入口直接 `kschedule` | 同步 trap 与内核中断各触发一次 | 不再调用 `push_prev_task`；中断任务在就绪队列；无重复入队 | 走查 + 外部测例 |
+| 内核任务被 trap 恢复 | 内核任务 trap → handler → 再次被选中 | `is_trap_context` 为真时用 `restore_trap_context`；返回内核特权级 | 走查 + 外部测例 |
 
 ### G7 接收队列
 
@@ -140,7 +143,7 @@ applies_to:
 |---|---|---|---|
 | `into_user` | `kschedule` 选用户进程后调用 | 进入 `uschedule` 第 1 步；不是 `run_task` | 走查 + 外部测例 |
 | `into_kernel` | 用户调度器需要内核 | 进入 `trap_entry` 参数 2 → `kschedule` | 走查 |
-| `into_user_context` 保留/删除 | 按 Q-064 结论检查 | 若保留：仅 K 调用，契约使用传入 Task；若删除：无调用、OS 不再实现 | 编译 + 走查 |
+| 删除 `into_user_context` | 搜索 trait/实现/调用点 | 不存在；K 改用 `Task::restore_trap_context`；OS 不再实现 | 编译 + 走查 |
 | 删除 `utok_schedule`/`krun_utask` | 搜索汇编标签/Rust 函数 | 不存在；`raw_*` 跳转表同步 | 编译 + 走查 |
 | 汇编返回值 | `raw_kschedule`/`raw_uschedule` | 只返回设计规定的跳转目标；无旧 `krun_utask` 分支 | 走查 |
 

@@ -1,0 +1,181 @@
+---
+status: concluded
+applies_to:
+  - src/main_loop.rs
+  - src/interface.rs
+  - src/schedule
+  - src/stack
+  - src/api.rs
+---
+
+# B4：验证方案
+
+> 仓库内没有自动测试；验证以“编译 + 场景走查 + 外部 OS 测例”为主。本文按 B3 的分组给出场景，不写具体测试代码；C 阶段每个切片从本文取对应行。
+
+## 问题与方法
+
+**问题**：调度循环/trap/栈的很多行为无法在仓库内用单元测试覆盖，需要明确哪些场景必须走查、哪些必须由外部 OS 测例验证，以及构建矩阵。
+
+**方法**：
+
+- 每个 B3 分组至少给一个“正常路径”和一个“边界/竞态路径”。
+- 标注验证方式：`走查`（人工按代码路径检查）、`外部测例`（OS 侧运行）、`编译`（只需通过构建）。
+- 不把“未来性能测试”列入；性能测试由用户执行。
+
+## 构建矩阵
+
+| 维度 | 取值 | 说明 |
+|---|---|---|
+| 架构 | riscv64（主）、x86_64（如构建链可用） | `src/arch/riscv.rs` 与 `src/arch/x86.rs` 的入口协议不同，至少主架构必须过。 |
+| `CPU_NUM` | 1、4 | 单核验证栈/调度简化路径；4 核验证 per-CPU 队列、栈池、K、handler 迁移。 |
+| feature | `vdso_only` | 当前调度循环代码在 `vdso_only` 下编译；无该 feature 时只检查接口/数据结构仍可编译。 |
+| 构建入口 | `cd ../vdso_builder && CPU_NUM=4 cargo run` | 见 [编译命令](../../编译命令.md)；单核用 `CPU_NUM=1`。 |
+| 外部 OS | 使用当前 vDSO 的 OS 测例 | trap/线程/协程/阻塞唤醒/IPC 至少各一条。 |
+
+**通过标准**：构建无错误；场景走查记录“步骤/期望/实际”；外部测例无 panic、无任务重复入队、无地址空间错误。
+
+## 场景表
+
+### G1 IRQ
+
+| 场景 | 步骤 | 期望 | 方式 |
+|---|---|---|---|
+| 用户态 no-op | 用户态调用 `Irq::disable`，检查生成的代码路径 | 不执行 `csr`/`cli`/`sti` 等特权指令；`restore` 不报错 | 反汇编/走查 + 外部测例 |
+| 内核态保存/恢复 | 内核态开中断 → `disable` → 嵌套 `disable` → 逐层 `restore` | 每层恢复到自己保存的状态；最外层恢复为开中断 | 走查 |
+| 任务上下文 | 任务保存 `usize` IRQ state，恢复后检查 | 与保存前一致；用户态/内核态不混用状态 | 走查 |
+| 共享代码替换 | 搜索 `api.rs`/`main_loop.rs`/`trap_wait_queue.rs` | 不再直接使用 `kernel_guard::IrqSave` | 编译 + 走查 |
+
+### G2 Task/TrapInfo 接口
+
+| 场景 | 步骤 | 期望 | 方式 |
+|---|---|---|---|
+| `Blocking` 删除 | 搜索 `TaskState::Blocking` 及设置点 | 状态机只有 `Ready/Running/Blocked/Exited`；OS 适配同步 | 编译 + 走查 |
+| 唤醒数据 | 接收方搬运时调用 `set_wake_data(u64)`，目标任务读取 | 读到同一 `u64`；无 torn write | 外部测例 |
+| `from_task(K)` | 用户 trap 时传入 K | 能解析 K 保存的上下文；不访问 U 的 TCB | 走查 |
+| `new_handler` | 初始化时每 CPU 调用一次 | handler 数量 = CPU 数；不再动态增长 | 走查 |
+
+### G3 事件源删除
+
+| 场景 | 步骤 | 期望 | 方式 |
+|---|---|---|---|
+| 就绪队列直接调度 | 放入两个不同优先级任务，`pop_task` | 取最高优先级；同优先级 FIFO | 走查 + 外部测例 |
+| trap handler 唤醒 | trap 入队后 handler 被放入就绪队列 | 调度器只从就绪队列取任务，不查询 trap 队列 | 走查 |
+| 用户初始化 | 调用 `user_init` | 不再初始化 `sources`；无空指针 vtable | 编译 + 走查 |
+
+### G4 影子任务 K
+
+| 场景 | 步骤 | 期望 | 方式 |
+|---|---|---|---|
+| 用户任务在调度器外被中断 | U 运行 → trap → K 保存上下文 → handler 完成 → 恢复 | K `Blocked→Ready→Running`；U 继续；U 不在就绪/阻塞队列 | 外部测例 |
+| 用户任务在调度器内被中断 | U 在 `uschedule` 中保存状态/上下文时 trap | 内核只改 K；用户调度器状态不被覆盖；不重复入队 | 走查 + 外部测例 |
+| handler 未完成 | K `Blocked`，内核调度器选择 | 只选内核任务，不返回用户态 | 走查 |
+| 嵌套/再次 trap | K 恢复前又发生 trap | 同核不出现第二个 K；旧 K 不被覆盖；新 trap 排队 | 走查 |
+| 跨 CPU 完成 | handler 在另一 CPU 完成 | 目标 K 由指针确定；目标 CPU 由时钟中断唤醒 | 走查 |
+| K 生命周期 | 多轮 trap | K TCB 复用；每轮从 `Blocked` 开始；不进入就绪队列 | 走查 |
+
+### G5 trap 队列与 handler
+
+| 场景 | 步骤 | 期望 | 方式 |
+|---|---|---|---|
+| 队列空 | handler 启动，队列为空 | handler 阻塞在队列上；不忙等 | 走查 |
+| 队列非空 | 入队一个 trap | 唤醒对应 CPU 的 handler；handler 取走并处理 | 走查 |
+| 每 CPU 一个 handler | `CPU_NUM=4` 初始化 | 4 个 handler；handler 固定队列 cpuid；不新建 | 走查 |
+| 同 vspace | K.pid == `CURRENT_VSPACE` | handler 直接处理；不切换 vspace | 走查 |
+| 跨 vspace | K.pid != `CURRENT_VSPACE` | 新建目标地址空间任务；handler 不切换 vspace | 走查 + 外部测例 |
+| 中断/普通内核任务 | `is_shadow=false` | 任意 vspace 处理；不要求切换 | 走查 |
+| TrapInfo 生命周期 | 处理过程中任务/进程表项 | 处理完成前有效；完成后 `dealloc` 一次 | 走查 |
+| 队列满 | 填满 `TRAP_WAIT_QUEUE_SIZE` | panic（Q-057） | 走查 |
+
+### G6 `kschedule`/`uschedule` 与优先级
+
+| 场景 | 步骤 | 期望 | 方式 |
+|---|---|---|---|
+| K `Ready` | `kschedule` 读 K | 直接 `run_shadow_task`，不选其它用户任务 | 走查 |
+| K `Blocked` | `kschedule` 读 K | 只选内核任务；不进入用户态 | 走查 |
+| 无 K | `kschedule` 正常选择 | 内核任务或 `into_user`；`CURRENT_VSPACE` 只在此时更新 | 走查 |
+| 当前进程 ≤ 全局 | `kschedule` 比较 | 选内核任务 | 走查 |
+| 当前进程 > 全局 | `kschedule` 比较 | `into_user` 进入 `uschedule` 第 1 步 | 走查 |
+| `uschedule` 优先级 | 更新进程最高优先级后比较全局 | 需要时 `into_kernel`；否则取本进程任务 | 走查 |
+| 优先级时机 | `kschedule`/`uschedule` 更新点 | `kschedule` 在进程选择阶段；`uschedule` 在任务选择阶段 | 走查 |
+
+### G7 接收队列
+
+| 场景 | 步骤 | 期望 | 方式 |
+|---|---|---|---|
+| 一对一（未阻塞） | 发送方写任务 + `u64`，目标任务尚未阻塞 | 只把 action 改为 `Yield`；不误入就绪队列 | 外部测例 |
+| 一对一（已阻塞） | 目标任务已阻塞，发送方写入 | 目标 `uschedule` 搬运：写 TCB、置 `Ready`、入就绪队列 | 外部测例 |
+| 批处理 | 共享阻塞队列信号量 + 接收队列 | 信号量语义正确；唤醒后任务进接收队列，再由目标搬运 | 外部测例 |
+| 无在线任务 | 目标进程没有就绪/运行任务，接收队列非空 | 内核按接收队列优先级选目标进程；目标 `uschedule` 搬运 | 走查 + 外部测例 |
+| 优先级重置 | 接收队列搬空 | 接收队列优先级重置为最低 | 走查 |
+| 数据所有权 | 发送方写入后释放消息 | 接收方搬运/任务读取期间数据有效；无 use-after-free | 外部测例 |
+| 队列满 | 填满接收队列 | panic（当前策略） | 走查 |
+
+### G8 用户栈池
+
+| 场景 | 步骤 | 期望 | 方式 |
+|---|---|---|---|
+| 单核线程切换 | 线程 A → 线程 B | 各自栈正确；调度器不需要空栈 | 走查 + 外部测例 |
+| 多核线程切换 | 两核同时切换线程 | 每 CPU 只操作自己的栈池；无共享锁竞争 | 走查 |
+| 协程切换 | 协程 `poll` 返回 `Pending` | 调度器栈/协程栈切换正确 | 外部测例 |
+| `take_current_stack` | 线程保存上下文时调用 | 只取当前 CPU 的 current_stack；不误取其它 CPU | 走查 |
+| `into_user` 栈 | 内核进入用户态 | 使用 per-CPU 池取出的 `ustack`；不跨 CPU 复用 | 走查 |
+
+### G9 空闲等待
+
+| 场景 | 步骤 | 期望 | 方式 |
+|---|---|---|---|
+| 无任务 | 调度器无就绪任务 | 切换到 idle 任务；进入 WFI | 走查 |
+| 时钟中断唤醒 | 空闲时来时钟中断 | idle 任务被唤醒；重新检查调度器 | 走查 + 外部测例 |
+| 入队唤醒 | 空闲时其它 CPU 入队任务 | 不依赖主动 IPI；目标 CPU 由时钟中断醒来 | 走查 |
+| 删除等待上下文 | 搜索 `SCHEDULER_WAIT_CONTEXT` | 不再使用；初始化不创建 | 编译 + 走查 |
+
+### G10 `Context`/汇编/OS 约定
+
+| 场景 | 步骤 | 期望 | 方式 |
+|---|---|---|---|
+| `into_user` | `kschedule` 选用户进程后调用 | 进入 `uschedule` 第 1 步；不是 `run_task` | 走查 + 外部测例 |
+| `into_kernel` | 用户调度器需要内核 | 进入 `trap_entry` 参数 2 → `kschedule` | 走查 |
+| 删除 `into_user_context` | 搜索 | 无调用；OS 不再实现 | 编译 + 走查 |
+| 删除 `utok_schedule`/`krun_utask` | 搜索汇编标签/Rust 函数 | 不存在；`raw_*` 跳转表同步 | 编译 + 走查 |
+| 汇编返回值 | `raw_kschedule`/`raw_uschedule` | 只返回设计规定的跳转目标；无旧 `krun_utask` 分支 | 走查 |
+
+### G11 初始化/生命周期
+
+| 场景 | 步骤 | 期望 | 方式 |
+|---|---|---|---|
+| 主核初始化 | `kernel_init_main` | 创建 K、handler、栈池；不创建等待上下文 | 走查 |
+| 副核初始化 | `kernel_init_secondary` | 每个副核有自己的 K/handler/栈池；不重复初始化调度器 | 走查 |
+| 进程初始化 | `process_init` | 接收队列清零；用户栈池 per-CPU；调度器可接收任务 | 走查 |
+| `user_init` | 事件源删除后 | 不再初始化 `sources`；无空 vtable | 编译 + 走查 |
+| `process_drop` | 无任务/无接收队列条目时销毁 | 进程表项最后释放；无悬挂指针 | 走查 |
+
+## 外部 OS 测例清单
+
+| 测例 | 覆盖 | 期望 |
+|---|---|---|
+| 线程 yield/exit | `thread_entry`、`run_task`、`push_prev_task` | 任务正常让出/退出；无重复入队 |
+| 协程 yield/block | `run_coroutine`、阻塞队列 | `Pending` 状态/action 正确；唤醒后能继续 |
+| 用户 trap | 用户 trap 入口、K、handler、`run_shadow_task` | 系统调用/异常返回后用户任务继续 |
+| 跨进程唤醒 | 接收队列、优先级、`uschedule` 搬运 | 目标任务被唤醒；数据 `u64` 正确 |
+| 多核负载 | per-CPU K/handler/栈池、进程选择 | 无跨 CPU 栈复用；无 handler 队列错配 |
+| 空闲/唤醒 | idle 任务、时钟中断 | 空闲不丢唤醒；无忙等 |
+
+## 不能自动验证的部分
+
+- **K 与用户调度器的交错**：需要在用户调度器保存状态/上下文的过程中触发 trap，仓库内无法构造；必须走查 + OS 侧注入。
+- **跨 vspace handler**：需要两个地址空间和跨地址空间 trap；只能 OS 测例。
+- **接收队列的无在线任务路径**：需要进程没有在线任务但接收队列非空；只能 OS 测例。
+- **栈池 per-CPU 同步**：多核竞争窗口很短；走查锁/所有权，外部测例做压力验证。
+
+## 结论
+
+- G1/G3/G8 可以在较早阶段独立编译和走查；G2/G4/G5/G7 需要 OS 侧配合；G6/G9/G10/G11 是集成验证。
+- 每个分组至少有一个场景能证明“目标设计与现行实现的差异已被消除”，而不是只证明“代码能跑”。
+- 验证记录应写清构建命令、`CPU_NUM`、架构、外部测例名称和实际结果；仓库内没有自动测试，不能只写“编译通过”。
+
+## 相关文档
+
+- [B1：路径映射](b1-path-mapping.md)
+- [B2：接口变更表](b2-interface-changes.md)
+- [B3：改动清单与依赖](b3-change-inventory.md)
+- [编译命令](../../编译命令.md)

@@ -8,10 +8,10 @@
 - `leaning`：有倾向，未拍板。
 - `decided`：已决定；`详见` 指向 decision/design。
 - `dropped`：考虑过并放弃；保留，记录负结论。
-- 当前阶段：计划制定阶段 A（设计收束）；没有可执行实施切片。
+- 当前阶段：阶段 B 差异分析完成；Q-058–Q-065 待关闭，关闭后再生成 C 实施切片。
 - 优先级：`P0` 不解决就无法写当前切片的 design/plan；`P1` 当前切片可绕过、但下一片前必须解决；`P2` 重构完成前；`P3` 清理/以后。
 - 排序：`## Open`（open/leaning）按主题分节，每个主题内先 `P0 → P3`、同优先级按 `Q-ID` 升序；`## Closed`（decided/dropped）是单表，不按主题分节，整表先 `P0 → P3`、再按 `Q-ID` 升序。
-- P0 速查：暂无。
+- P0 速查：Q-058、Q-059、Q-062（阶段 B 发现的设计缺口；不确认则无法进入对应实施切片）。
 
 ## Open
 
@@ -24,6 +24,8 @@
 
 | ID | 优先级 | 问题 | 类型 | 影响 | 现状/倾向 | 阻塞谁 | 详见 | 状态 |
 |---|---|---|---|---|---|---|---|---|
+| Q-060 | P1 | 接收方通过 `Task` 接口把 `u64` 唤醒数据写入 TCB 的方法名/签名/读写语义/原子性是什么？是否需要 getter？ | 接口 | `Task`/OS 适配/接收队列 | D-005 只规定“写一个 `u64` 并保证原子性”，未定义方法；候选 `set_wake_data(u64)` + `wake_data() -> u64`，待确认 | G7 | [B2·T-03](analysis/scheduler-refactor/b2-interface-changes.md)、[B2·设计缺口](analysis/scheduler-refactor/b2-interface-changes.md#设计缺口b-阶段新发现) | open |
+| Q-064 | P1 | `Context::into_user` 是否确认签名不变、语义改为进入 `uschedule` 第 1 步？`into_user_context` 是否删除？ | 接口 | `Context`/OS 汇编入口 | 目标要求内核选进程后进入用户调度器；现行 `into_user` 进入 `run_task`，`into_user_context` 由内核直接恢复用户线程 | G6/G10 | [B2·C-01/C-02](analysis/scheduler-refactor/b2-interface-changes.md)、[B1·P-17](analysis/scheduler-refactor/b1-path-mapping.md#p-17-context-与汇编入口) | open |
 
 ### 可重入与并发
 
@@ -39,11 +41,22 @@
 
 | ID | 优先级 | 问题 | 类型 | 影响 | 现状/倾向 | 阻塞谁 | 详见 | 状态 |
 |---|---|---|---|---|---|---|---|---|
+| Q-058 | P0 | 用户态 trap 入口如何取得 per-CPU K？K 放在哪里、OS 通过什么接口/地址把上下文保存到 K？ | 接口 | trap 入口/OS 适配 | 目标要求 K 在内核私有数据；现行 OS 把上下文保存到 `CURRENT_TASK`（用户任务 U），没有 K 的取得方式；需要导出固定接口或地址 | G4/G5 | [B1·P-01](analysis/scheduler-refactor/b1-path-mapping.md#p-01-用户态-trap-入口)、[B2·设计缺口](analysis/scheduler-refactor/b2-interface-changes.md#设计缺口b-阶段新发现) | open |
+| Q-059 | P0 | `trap_entry` 中“入队 `TrapItem`”与 `push_prev_task` 的先后应该是什么？ | 并发 | trap 队列/状态/重复唤醒 | 目标设计先入队再 `push_prev_task`；现行同步 trap 先 `push_prev_task` 再 `push_trap`，注释明确这样避免 handler 提前唤醒任务。需要确认顺序或给出跨 CPU 同步证明 | G5 | [B1·P-19](analysis/scheduler-refactor/b1-path-mapping.md#p-19-顺序竞态差异汇总)、[B2·设计缺口](analysis/scheduler-refactor/b2-interface-changes.md#设计缺口b-阶段新发现) | open |
+| Q-061 | P1 | 跨 vspace trap 的新建任务是否由 `TrapInfo::new_handler` 创建？它是否属于“每 CPU 预创建 handler”池？如何避免重复创建和生命周期错误？ | 接口 | `TrapInfo`/初始化/handler 生命周期 | A4 一方面说 handler 只预创建、之后不再创建，另一方面说跨 vspace 要新建目标任务；`new_handler` 目前既用于初始化池，也用于池空时动态创建 | G5 | [B1·P-09](analysis/scheduler-refactor/b1-path-mapping.md#p-09-trap_handler)、[B2·R-03](analysis/scheduler-refactor/b2-interface-changes.md) | open |
+
+### 通信与优先级
+
+| ID | 优先级 | 问题 | 类型 | 影响 | 现状/倾向 | 阻塞谁 | 详见 | 状态 |
+|---|---|---|---|---|---|---|---|---|
+| Q-062 | P0 | 跨进程发送方如何取得目标任务优先级，以更新接收队列优先级？ | 设计 | 接收队列/进程选择/无在线任务 | [cross-process-wake.md](design/cross-process-wake.md#优先级更新协议) 明确“发送方无法通过 TCB 获取优先级，需要通过其它方式获取”，但没有给方式；没有它，接收队列优先级和无在线任务的进程选择都失去依据 | G6/G7 | [B2·P-01/P-04](analysis/scheduler-refactor/b2-interface-changes.md)、[B2·设计缺口](analysis/scheduler-refactor/b2-interface-changes.md#设计缺口b-阶段新发现) | open |
 
 ### 共享数据与初始化
 
 | ID | 优先级 | 问题 | 类型 | 影响 | 现状/倾向 | 阻塞谁 | 详见 | 状态 |
 |---|---|---|---|---|---|---|---|---|
+| Q-063 | P1 | 删除 `SCHEDULER_WAIT_CONTEXT` 后，idle 任务如何创建、优先级/栈如何设置、空闲时如何被 trap/时钟中断唤醒？ | 设计 | 空闲等待/初始化/栈 | Q-018 已决定不用等待上下文、由 idle 任务等待，但调度循环设计没有展开 idle 任务；现行 `wait_for_runnable_task` 仍依赖等待上下文 | G9 | [B1·P-16](analysis/scheduler-refactor/b1-path-mapping.md#p-16-空闲等待)、[B2·N-01](analysis/scheduler-refactor/b2-interface-changes.md) | open |
+| Q-065 | P1 | 接收队列在 VVAR 中的布局、容量、按 pid 索引方式是什么？VVAR 为所有进程共享同一份，发送方可写目标进程接收队列，安全边界如何落实？ | 设计 | VVAR/接收队列/初始化 | VVAR 是全局共享数据（`vdso_helper` 文档），不是每进程私有；需要决定 `ReceiveQueue` 数组大小、`mut_cfg` 容量、溢出策略和跨进程写入的访问规则 | G7 | [B2·E-08](analysis/scheduler-refactor/b2-interface-changes.md)、[B2·设计缺口](analysis/scheduler-refactor/b2-interface-changes.md#设计缺口b-阶段新发现) | open |
 | Q-019 | P3 | `KERNEL_SCHEDULER` / `KERNEL_STACKS` 是否还需要放在 VVAR？能否直接用 `USER_SCHEDULER` / `STACK_HANDLER`？ | 实现 | 共享数据/初始化 | 计划改为私有数据 | 延期/后续 | [可重入·共享数据](<draft/可重入分析/调度器可重入设计文档.md#空间维度共享数据列表>) | leaning |
 | Q-028 | P3 | `user_init` 中“用户态不需要初始化 `CURRENT_TASK`/`IN_KERNEL`/`STACK_HANDLER`/`CURRENT_VSPACE`”是否成立？ | 实现 | 初始化 | 存疑 | 延期/后续 | [api.rs:267](../src/api.rs#L267) | open |
 | Q-047 | P3 | 删除事件源后，是否可简化进程的初始化过程，合并`process_init`和`user_init`？ | 实现 | 初始化 | 存疑 | 延期/后续 | [api.rs:153](../src/api.rs#L153)、[api.rs:258](../src/api.rs#L258) | open |

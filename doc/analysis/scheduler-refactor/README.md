@@ -1,0 +1,39 @@
+# 阶段 B：新设计与现行实现的差异分析
+
+> 本目录是 [0003 调度模块重构](../../plans/0003-scheduler-refactor/README.md) 阶段 B 的产出。它回答“目标设计与 `src/` 现状差在哪、接口怎么变、按什么依赖改、怎么验证”，不代替 design/reference，也不写 C 阶段的实施步骤。
+
+## 基线
+
+- tag：`stage-a-design-closed`
+- commit：`5a8c4f4`
+- 设计来源：`design/scheduling-loop/design.md`、`design/trap.md`、`design/kernel-shadow-task.md`、`design/irq-interface.md`、`design/communication.md`、`design/cross-process-wake.md`
+
+## 文档
+
+| 文档 | 回答什么 | 状态 |
+|---|---|---|
+| [b1-path-mapping.md](b1-path-mapping.md) | 每个入口/出口的现行实现、目标设计、差异和代码锚点 | concluded |
+| [b2-interface-changes.md](b2-interface-changes.md) | 旧→新→理由→受影响 OS 代码的接口表；B 阶段发现的设计缺口 | concluded |
+| [b3-change-inventory.md](b3-change-inventory.md) | 改动分组、依赖、并行批次、独立编译/验证边界、需评审接口 | concluded |
+| [b4-validation.md](b4-validation.md) | 构建矩阵、分组场景、外部 OS 测例、不能自动验证的部分 | concluded |
+
+## 结论摘要
+
+1. **主干路径**：`thread_entry` 和 `run_task` 的协程部分与目标最接近；`kschedule`/`uschedule`/`run_shadow_task`/用户 trap 入口/接收队列基本缺失。
+2. **三处冲突不能靠改名解决**：同步 trap 的入队顺序、内核替用户调度器选任务、事件源/trap 队列接入。
+3. **接口变更 5 组**：`Task`（IRQ state/删除 `Blocking`/唤醒数据）、`Context`（`into_user` 语义/删除 `into_user_context`）、`TrapInfo`（`from_task(K)`/`new_handler`）、`Irq`（新增）、初始化/唤醒 API。
+4. **8 个设计缺口**：Q-058–Q-065；其中 Q-058/Q-059/Q-062 会直接阻塞 trap 或接收队列实现。
+5. **流程问题**：`design/` 仍全部是 `draft`，与计划中“A 阶段 design 达到 `decided`”的门槛不一致；进入 C 前需要统一。
+
+## 建议的下一步
+
+先关闭 Q-058/Q-059/Q-062（以及进入对应切片前必须关闭的 Q-060/Q-061/Q-063/Q-064/Q-065），再把受影响 design 标为 `decided`，最后由 B3 的依赖生成 C 切片。不要在缺口未定时用代码临时决定接口。
+
+## 相关文档
+
+- [B1：路径映射](b1-path-mapping.md)
+- [B2：接口变更表](b2-interface-changes.md)
+- [B3：改动清单与依赖](b3-change-inventory.md)
+- [B4：验证方案](b4-validation.md)
+- [计划入口](../../plans/0003-scheduler-refactor/README.md)
+- [问题台账](../../questions.md)

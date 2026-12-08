@@ -33,7 +33,7 @@ applies_to:
 | T-05 | `is_kernel()` 表示任务特权级 | 不变；K 必须是内核任务 | 区分 K 与普通内核任务、决定 `push_prev_task` 的去向 | `Task` 实现 | 语义 |
 | T-06 | `dealloc()` 无额外约定 | 不变：只在任务按状态机到达 `Exited` 后调用；OS 维护时任务不在队列/不持锁 | Q-032 | `Task` 实现的释放逻辑 | 语义 |
 | T-07 | `restore_context()` 同时用于线程上下文和 trap 上下文 | 拆分为 `restore_thread_context()`（同特权级）和 `restore_trap_context()`（执行 `sret`/`iret`） | Q-064：避免 OS 按 TCB 类型猜语义 | `Task` 实现；`run_task`/`run_shadow_task` 调用点 | 签名/语义 |
-| T-08 | 没有上下文类型查询 | 新增 `is_trap_context(&self) -> bool` | `run_task` 选择 `restore_trap_context` 还是 `restore_thread_context`；K 固定为 trap | `Task` 实现；OS 保存上下文时维护该信息 | 新增 |
+| T-08 | 没有上下文类型查询 | 新增 `context_type(&self) -> ContextType`，取值为 `Thread`/`Coroutine`/`Trap` | `run_task` 据此选择协程分支、`restore_trap_context` 或 `restore_thread_context`；K 固定为 `Trap` | `Task` 实现；OS 保存上下文时维护该信息 | 新增 |
 
 **说明**：T-03 已确定为只提供 `set_wake_data(u64)`、不提供 getter，任务从自身 TCB 读取。`u64` 单次原子写以 64 位目标为前提；若支持 32 位目标，需要另定原子写方案或排除该目标。
 
@@ -130,7 +130,7 @@ applies_to:
 | Q-061 | 由 `TrapInfo::new_handler` 创建，属于预创建池；每 CPU 仅初始化时创建一个，之后只唤醒 | [trap.md](../../design/trap.md)、[scheduling-loop/design.md](../../design/scheduling-loop/design.md) |
 | Q-063 | idle 任务不由调度器管理，由 OS 自行实现 | [scheduling-loop/design.md](../../design/scheduling-loop/design.md)、[kernel-shadow-task.md](../../design/kernel-shadow-task.md) |
 | Q-065 | 每进程无锁队列 + 优先级字段；独立 `RECEIVE_QUEUES` 数组按 pid 索引；容量默认 16；满时返回失败；VVAR 安全边界是 API 约定 | [cross-process-wake.md](../../design/cross-process-wake.md#接收队列布局q-065) |
-| Q-064 | `into_user` 签名不变、进入 `uschedule` 第 1 步；`restore_context` 拆为 `restore_thread_context`/`restore_trap_context`，新增 `is_trap_context`；删除 `into_user_context`；K 在 `kschedule` 切换地址空间后用 `restore_trap_context` | [Q-064 分析](q-064-context-restore.md)、[scheduling-loop/design.md](../../design/scheduling-loop/design.md) |
+| Q-064 | `into_user` 签名不变、进入 `uschedule` 第 1 步；`restore_context` 拆为 `restore_thread_context`/`restore_trap_context`，新增 `context_type`（`Thread`/`Coroutine`/`Trap`）；删除 `into_user_context`；K 在 `kschedule` 切换地址空间后用 `restore_trap_context` | [Q-064 分析](q-064-context-restore.md)、[scheduling-loop/design.md](../../design/scheduling-loop/design.md) |
 
 ## 结论
 

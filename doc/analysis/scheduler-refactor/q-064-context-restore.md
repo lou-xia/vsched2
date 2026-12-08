@@ -63,16 +63,16 @@ applies_to:
 
 - `Task::restore_thread_context()`：恢复线程上下文，同特权级。
 - `Task::restore_trap_context()`：恢复 trap 上下文，执行 `sret`/`iret`；恢复后的特权级由保存的上下文决定。
-- 新增 `Task::is_trap_context()`：`run_task` 据此选择上述两个接口，避免 OS 按 TCB 类型猜语义。
+- 新增 `ContextType { Thread, Coroutine, Trap }` 和 `Task::context_type() -> ContextType`：`run_task` 据此选择协程分支、`restore_trap_context()` 或 `restore_thread_context()`，避免 OS 按 TCB 类型猜语义。
 - `Context::into_user_context`：删除，其功能由 `Task::restore_trap_context()` 替代。
 - K 恢复：`run_shadow_task` 调用 `K.restore_trap_context()`；K 固定是 trap 上下文，不需要查询。
-- 内核任务被 trap：`run_task` 的线程分支在 `is_trap_context()` 为真时调用 `restore_trap_context()`，否则调用 `restore_thread_context()`。
+- 内核任务被 trap：`run_task` 按 `context_type()` 分支：`Trap` 调用 `restore_trap_context()`，`Thread` 调用 `restore_thread_context()`，`Coroutine` 走 `poll`。
 - 地址空间切换：K 的恢复路径在 `kschedule` 的 K `Ready` 分支中按 K.pid 切换地址空间并更新 `CURRENT_VSPACE`，与“内核任务选择后的地址空间切换”对应；`restore_trap_context` 本身不切换地址空间。
 - `run_shadow_task` 顺序：回收空栈 → `current_stack = K` 的栈 → K `Running` → `CURRENT_TASK = U` → `K.restore_trap_context()`。
 
 ## 待确认
 
-- `Task::is_trap_context()` 的命名/实现方式；若 OS 已有等价信息，可映射到该接口。
+- `ContextType` 的枚举名/变体名（`Thread`/`Coroutine`/`Trap`）在实现时可微调；语义固定为三类上下文。
 - `restore_trap_context` 的契约：不切换地址空间、不设置当前栈；调用前由 `kschedule`/`run_shadow_task` 设置 `CURRENT_VSPACE`、`CURRENT_TASK` 和 `current_stack`。
 - K 的地址空间切换放在 `kschedule` 的 K `Ready` 分支；`switch_vspace(K.pid())` 与 `CURRENT_TASK` 的先后顺序按现有 `switch_vspace` 约定核对。
 - `restore_trap_context` 在 32 位目标上的 `sret`/`iret` 差异需按架构实现。

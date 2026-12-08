@@ -96,7 +96,7 @@ applies_to:
 | 项 | 内容 |
 |---|---|
 | 现行实现 | 协程：按 `stack_status` 取空栈，经 `coroutine_trampoline` 进 `run_coroutine`；线程：取线程栈后 `run_thread`。`run_coroutine` 用 `IrqSave` 恢复/关闭中断、`poll`、按 action 设置状态并 `push_prev_task`。[main_loop.rs:683](../../../src/main_loop.rs#L683)、[main_loop.rs:774](../../../src/main_loop.rs#L774)、[main_loop.rs:888](../../../src/main_loop.rs#L888) |
-| 目标设计 | 线程/协程切换/回收栈；设置 `Running`；线程恢复中断，按 `is_trap_context()` 选择 `restore_trap_context()` 或 `restore_thread_context()`；协程恢复中断后 `poll`，返回后保存中断并关中断，按 `SchedAction` 设置状态并 `push_prev_task`。[scheduling-loop/design.md:170](../../design/scheduling-loop/design.md) |
+| 目标设计 | 线程/协程切换/回收栈；设置 `Running`；线程恢复中断，按 `context_type()` 选择 `restore_trap_context()` 或 `restore_thread_context()`；协程恢复中断后 `poll`，返回后保存中断并关中断，按 `SchedAction` 设置状态并 `push_prev_task`。[scheduling-loop/design.md:170](../../design/scheduling-loop/design.md) |
 | 差异 | `部分对齐`。主体一致；`IrqSave` 要换成 `Irq` interface；线程栈“若调度器运行在空栈则回收”与现行 `stack_status` 参数需要对齐。 |
 | 受影响接口 | `Irq`、`Task::set/get_irq_state`、栈。 |
 
@@ -107,7 +107,7 @@ applies_to:
 | 现行实现 | 没有该函数。内核态运行用户任务由 `krun_utask` + `run_coroutine_into_user`/`run_thread_into_user` 完成；内核直接恢复用户任务并设置 `IN_KERNEL = false`。[main_loop.rs:731](../../../src/main_loop.rs#L731)、[main_loop.rs:897](../../../src/main_loop.rs#L897) |
 | 目标设计 | 回收空栈、`current_stack = K` 的栈、K 状态 `Running`、`CURRENT_TASK = U`、调用 `K.restore_trap_context()` 恢复 K 保存的用户 trap 上下文；地址空间由 `kschedule` 的 K `Ready` 分支切换。[scheduling-loop/design.md:190](../../design/scheduling-loop/design.md) |
 | 差异 | `缺失`。`krun_utask` 的职责是“内核选用户任务并直接恢复”，与目标“只恢复 K”不同，不能直接改名复用。 |
-| 受影响接口 | `Task::restore_trap_context`、`Task::restore_thread_context`、`Task::is_trap_context`；`Context::into_user_context` 删除。 |
+| 受影响接口 | `Task::restore_trap_context`、`Task::restore_thread_context`、`Task::context_type`；`Context::into_user_context` 删除。 |
 
 ### P-09 `trap_handler`
 
@@ -239,7 +239,7 @@ applies_to:
 
 - 目标设计的主干路径中，`thread_entry` 和 `run_task` 的协程部分最接近现状；`kschedule`/`uschedule`/`run_shadow_task`/用户 trap 入口/接收队列基本缺失。
 - 仍有两处属于“顺序或所有权冲突”，不能按现状改名实现：内核替用户选任务（O-04）、事件源/trap 队列接入（P-14）。同步 trap 的入队顺序（O-01）已由 Q-059 的 `trap_entry` 修改解决。
-- Q-058–Q-065 已全部关闭；`Task` 恢复接口拆分为 `restore_thread_context`/`restore_trap_context`，新增 `is_trap_context`，删除 `into_user_context`。
+- Q-058–Q-065 已全部关闭；`Task` 恢复接口拆分为 `restore_thread_context`/`restore_trap_context`，新增 `context_type`，删除 `into_user_context`。
 - 所有 `design/` 文档已按用户确认标为 `decided`；`decided` 表示目标已批准，剩余 P1 项在对应 C 切片前关闭。
 
 ## 相关文档

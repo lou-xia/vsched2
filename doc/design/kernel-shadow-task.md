@@ -169,7 +169,7 @@ K 的 `TaskState` 同时表示 trap 处理状态和 K 的生命周期：
 |---|---|---|
 | OS trap 入口只能取得 `CURRENT_TASK`（用户任务 U） | 新增只读 API `current_shadow_task() -> *mut ()`，返回当前 CPU 的 K | OS 需要把 trap 上下文保存到 K，而不是 U 的 TCB；K 不放入 VVAR |
 | `Task::restore_context()` 通用恢复 | 拆分为 `restore_thread_context()` 和 `restore_trap_context()` | K 和内核任务被 trap 均用 trap 接口执行 `sret`；线程上下文用线程接口；避免 OS 按 TCB 猜类型（Q-064） |
-| 无上下文类型查询 | 新增 `Task::is_trap_context()` | `run_task` 选择恢复接口；K 固定使用 `restore_trap_context()` |
+| 无上下文类型查询 | 新增 `Task::context_type() -> ContextType`，取值为 `Thread`/`Coroutine`/`Trap` | `run_task` 选择恢复接口；K 固定为 `Trap`，使用 `restore_trap_context()` |
 | `Context::into_user_context(task)` | 删除 | 功能由 `Task::restore_trap_context()` 替代 |
 
 ## 未决 Q

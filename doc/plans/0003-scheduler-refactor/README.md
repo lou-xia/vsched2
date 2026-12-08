@@ -130,7 +130,7 @@ applies_to:
 - 主干路径中 `thread_entry` 和 `run_task` 的协程部分与目标最接近；`kschedule`/`uschedule`/`run_shadow_task`/用户 trap 入口/接收队列基本缺失。
 - 两处冲突不能靠改名解决：内核替用户调度器选任务（B1/P-05）、事件源/trap 队列接入（B1/P-14）；同步 trap 的入队顺序已由 Q-059 解决。
 - Q-058–Q-063、Q-065 已关闭：K 通过 `current_shadow_task()` 获取；`trap_entry` 不再调用 `push_prev_task`；`Task::set_wake_data(u64)`；handler 每 CPU 预创建；发送方优先级来源由进程约定；idle 由 OS 实现；接收队列按 pid 独立数组。
-- Q-064 已关闭：`restore_context` 拆为 `restore_thread_context`/`restore_trap_context`，新增 `is_trap_context`，删除 `into_user_context`；K 在 `kschedule` 切换地址空间后用 `restore_trap_context`。
+- Q-064 已关闭：`restore_context` 拆为 `restore_thread_context`/`restore_trap_context`，新增 `context_type`（`Thread`/`Coroutine`/`Trap`），删除 `into_user_context`；K 在 `kschedule` 切换地址空间后用 `restore_trap_context`。
 - `design/` 已按用户确认标为 `decided`；`decided` 表示目标已批准，不表示剩余 Q 已关闭。
 
 ### B 的完成门槛

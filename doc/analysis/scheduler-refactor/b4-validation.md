@@ -53,7 +53,7 @@ applies_to:
 | 唤醒数据 | 接收方搬运时调用 `set_wake_data(u64)`，目标任务读取 | 读到同一 `u64`；无 torn write | 外部测例 |
 | `from_task(K)` | 用户 trap 时传入 K | 能解析 K 保存的上下文；不访问 U 的 TCB | 走查 |
 | `new_handler` | 初始化时每 CPU 调用一次 | handler 数量 = CPU 数；不再动态增长 | 走查 |
-| 恢复接口拆分 | 线程任务用 `restore_thread_context`，trap 任务用 `restore_trap_context` | 线程同特权级恢复；trap 执行 `sret`，按保存上下文决定特权级；`is_trap_context` 选择正确 | 走查 + 外部测例 |
+| 恢复接口拆分 | 线程任务用 `restore_thread_context`，trap 任务用 `restore_trap_context` | 线程同特权级恢复；trap 执行 `sret`，按保存上下文决定特权级；`context_type` 选择正确 | 走查 + 外部测例 |
 
 ### G3 事件源删除
 
@@ -101,7 +101,7 @@ applies_to:
 | `uschedule` 优先级 | 更新进程最高优先级后比较全局 | 需要时 `into_kernel`；否则取本进程任务 | 走查 |
 | 优先级时机 | `kschedule`/`uschedule` 更新点 | `kschedule` 在进程选择阶段；`uschedule` 在任务选择阶段 | 走查 |
 | trap 入口直接 `kschedule` | 同步 trap 与内核中断各触发一次 | 不再调用 `push_prev_task`；中断任务在就绪队列；无重复入队 | 走查 + 外部测例 |
-| 内核任务被 trap 恢复 | 内核任务 trap → handler → 再次被选中 | `is_trap_context` 为真时用 `restore_trap_context`；返回内核特权级 | 走查 + 外部测例 |
+| 内核任务被 trap 恢复 | 内核任务 trap → handler → 再次被选中 | `context_type() == ContextType::Trap` 时用 `restore_trap_context`；返回内核特权级 | 走查 + 外部测例 |
 
 ### G7 接收队列
 

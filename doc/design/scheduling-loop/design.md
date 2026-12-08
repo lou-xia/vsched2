@@ -173,11 +173,11 @@ applies_to:
 
 **时序**：
 
-1. 判断任务是线程还是协程：
-   1. 线程：若调度器运行在空栈，则回收栈，设置 `current_stack`为线程栈；
-   2. 协程：若调度器运行在非空栈，则切换到空栈，设置 `current_stack`为调度器栈；
+1. 按 `Task::context_type()` 分支：
+   1. `Thread`/`Trap`：若调度器运行在空栈，则回收栈，设置 `current_stack` 为任务栈；
+   2. `Coroutine`：若调度器运行在非空栈，则切换到空栈，设置 `current_stack` 为调度器栈；
 2. 设置`TaskState` 为 `Running`；
-3. 线程：若在内核态则恢复中断状态；按 `Task::is_trap_context()` 选择恢复接口：trap 上下文用 `restore_trap_context()`，线程上下文用 `restore_thread_context()`。
+3. `Thread`/`Trap`：若在内核态则恢复中断状态；`Trap` 用 `restore_trap_context()`，`Thread` 用 `restore_thread_context()`。
 4. 协程：恢复中断状态，调用 `poll` 运行；
 5. 协程返回后保存中断状态并关中断，设置`SchedAction`为`JustBlock`，根据原 `SchedAction`与返回值判断：
    1. 返回值为`Ready`：设置返回值，状态设为`Exited`；
@@ -287,7 +287,7 @@ handler 数量固定为 `CPU_NUM`；跨 vspace trap 复用同一个 handler，�
 | 栈由调度器/线程共用（临时） | 沿用临时设计：多核 `thread_entry` 切换到空栈 | Q-016 已关闭 |
 | `Context::into_user` 负责分配用户栈 | 调度模块从 per-CPU 用户栈池取栈，传入 `into_user` | Q-035；接口不变 |
 | `Task::restore_context()` 通用恢复 | 拆分为 `restore_thread_context()` 和 `restore_trap_context()` | 线程上下文同特权级恢复；trap 上下文执行 `sret`；避免 OS 按 TCB 类型猜语义（Q-064） |
-| 无上下文类型查询 | 新增 `Task::is_trap_context()` | `run_task` 据此选择恢复接口；K 固定使用 `restore_trap_context()` |
+| 无上下文类型查询 | 新增 `Task::context_type() -> ContextType`，取值为 `Thread`/`Coroutine`/`Trap` | `run_task` 据此选择协程分支、`restore_trap_context` 或 `restore_thread_context`；K 固定为 `Trap` |
 | `Context::into_user_context(task)` | 删除 | 功能由 `Task::restore_trap_context()` 替代 |
 
 ## 未决 Q

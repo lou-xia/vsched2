@@ -103,9 +103,9 @@ applies_to:
    1. 参数为2：进入`kschedule`。
    2. 参数为0或1 && `IN_KERNEL == false`：`CURRENT_TASK = K`，设置 K 的 pid/地址空间，`IN_KERNEL = true`，`CURRENT_TASK`状态设为`Blocked`，把任务和 `TrapInfo` （`is_shadow = true`）加入 trap 处理队列；
    3. 参数为0 && `IN_KERNEL == true`：`CURRENT_TASK`状态设为`Blocked`，把任务和 `TrapInfo` （`is_shadow = false`）加入 trap 处理队列；
-   4. 参数为1 && `IN_KERNEL == true`：`CURRENT_TASK`状态设为`Ready`，把 `TrapInfo` （`is_shadow = false`）加入 trap 处理队列；
+   4. 参数为1 && `IN_KERNEL == true`：`CURRENT_TASK`状态设为`Ready`，把 `TrapInfo` （`is_shadow = false`）加入 trap 处理队列，把任务放入就绪队列；
 3. 若 `trap_handler` 阻塞：设置其 pid 为 `CURRENT_VSPACE`，唤醒该 handler；
-4. 进入 `push_prev_task`。
+4. 进入 `kschedule`。
 
 ### [`push_prev_task`](任务切换模型-push_prev_task（0003新版）.png)
 

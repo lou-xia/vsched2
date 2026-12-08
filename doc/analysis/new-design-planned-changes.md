@@ -103,7 +103,7 @@ applies_to:
 - 草稿里**已经落地**的主要是：`SchedAction`、合并 `ktrap_entry`/`utrap_entry`、TrapInfo 在入口后入队、`pid`/`is_kernel` 分开。
 - **部分落地**：取消通用保存上下文接口、`trap_entry` 补充预保存栈、`TrapWaitQueue` 缓存 trap、`IdleHandler`（类型已删、字段还在）、`into_user` 用户栈管理。
 - **未实现且影响接口的**：删除 `Blocking`、`set_state` 只读化、`context_type`、`register_waker`、`resched`/`restore_context` 改名、`dealloc` 清理、事件源改名/职责扩展、删除 `new_handler`。
-- **未实现或待定的设计项**：`trap_handler` 合并、内核/用户 TCB 统一、上下文容器、事件源动态创建、`sources` 活跃标志、VVAR 优先级收敛（Q-038 已关闭）、`into_user` 用户栈回收。
+- **未实现或待定的设计项**：`trap_handler` 合并、内核/用户 TCB 统一、上下文容器、事件源动态创建、`sources` 活跃标志、VVAR 优先级收敛（Q-038 已关闭）、`into_user` 用户栈回收（Q-035 已关闭）。
 - **阶段 A5（可重入）**：全部未实现；上面的 Task 接口项是它的前置或后续切片。
 
 ## 产生的 Q
@@ -123,7 +123,7 @@ applies_to:
 - `Q-032`：`Task::dealloc` 需要做哪些 action/队列/锁清理。
 - `Q-033`（已关闭）：不收窄；handle 内联处理不耗时/不阻塞的 trap，否则创建任务。
 - `Q-034`（已关闭）：事件源删除，不再需要动态创建。
-- `Q-035`：`Context::into_user` 的用户栈分配/回收接口是否要进入 `Context` trait。
+- `Q-035`（已关闭）：接口不变；用户态栈池由调度模块管理，调度模块取栈后传入 `into_user`。
 - `Q-036`（已关闭）：合并到 Q-016。
 - `Q-037`（已关闭）：`sources` 删除，活跃标志不再需要。
 - `Q-038`（已关闭）：VVAR 只共享最高优先级、进程选择在内核；优先级更新时机已在新调度循环中考虑。
@@ -134,7 +134,7 @@ applies_to:
 - `Q-043`/`Q-044`/`Q-045`/`Q-046`（已关闭）：Future 阻塞、接收队列参与优先级、共享阻塞队列 + 信号量。
 - `Q-048`（已关闭）：使用影子任务和跨进程唤醒后，调度器只访问自身任务字段，不需要解决多态。
 - `Q-049`（已关闭）：直接恢复对应的内核任务，采用 per-CPU K 停放。
-- `Q-050`（已关闭）：循环外 API 已审计；K 槽由 handler 参数传递，跨 CPU 用 IPI，handler 队列 cpuid 固定。
+- `Q-050`（已关闭）：循环外 API 已审计；K 槽由 handler 参数传递，休眠 CPU 由时钟中断唤醒，handler 队列 cpuid 固定。
 - `Q-051`（已关闭）：内核态任务不使用影子任务，沿用原方案。
 - `Q-052`（已关闭）：不实现内核态可重入，内核调度器保持关中断。
 - `Q-053`（已关闭）：本次不实现完全无锁化。

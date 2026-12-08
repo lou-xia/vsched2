@@ -90,7 +90,7 @@ status: draft
 
 ### 条件变化三：per-CPU 保护失效
 
-Q-050 已关闭：循环外 API 已审计，K 槽由 handler 参数传递，跨 CPU 用 IPI，handler 队列 cpuid 固定。若未来重新引入跨 CPU 的未受保护访问，下面的条件变化分析仍然适用：用户调度器恢复后若使用旧 `cpuid`，per-CPU 数据的前提会被破坏。
+Q-050 已关闭：循环外 API 已审计，K 槽由 handler 参数传递，休眠 CPU 由时钟中断唤醒，handler 队列 cpuid 固定。若未来重新引入跨 CPU 的未受保护访问，下面的条件变化分析仍然适用：用户调度器恢复后若使用旧 `cpuid`，per-CPU 数据的前提会被破坏。
 
 调度循环外 API 的逐项审计见 [outside-loop-apis.md](outside-loop-apis.md)。
 

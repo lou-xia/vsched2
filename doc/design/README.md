@@ -14,7 +14,5 @@
 | [communication.md](communication.md) | draft | 事件源 → 接收队列的新旧通信方案、接入位置和接收队列汇聚；选型见 [D-003](../decisions/0003-receive-queue-communication.md) |
 | [reentrancy.md](reentrancy.md) | draft | 调度模块可重入总览：两个解决方向、共同不变量和设计入口；Q-050 已关闭 |
 | [kernel-shadow-task.md](kernel-shadow-task.md) | draft | 内核影子任务：K 的 TaskState、per-CPU 所有权、直接恢复；决策见 [D-004](../decisions/0004-kernel-shadow-task.md)（accepted） |
+| [trap.md](trap.md) | draft | A4 trap 处理：per-CPU 队列、每核 handler、TrapItem、跨 vspace 规则和生命周期 |
 
-阅读分工：任务模型说明对象和职责，调度循环说明函数时序；同步、中断与 idle 文档只讨论共享数据保护、中断边界和空闲等待。已有详细说明通过链接引用，尚待讨论的问题不当作定论。
-
-本轮补充以任务模型与同步、中断、idle 两篇为主，不再按原四个 `todo-*.md` 的划分独立建文档。

@@ -78,6 +78,8 @@
 - [design](conventions.md#2-design)：如果是设计取舍，更新 design 的“未决问题/取舍”节。
 - [reference](conventions.md#3-reference)：如果答案是现状事实，更新对应条目。
 - `plans/<id>/README.md`：如果 Q 阻塞了 plan，解除 `blocked` 或更新前置假设。
+- 搜索受影响的 design/decision 文档中的旧术语和“仍需设计/待定”表述；已关闭决定不能继续保留“待定”结论。
+- 如果旧描述属于历史/对照，标成“旧实现”，不要混在目标规则里。
 
 **完成标准**：Q 行有 `decided` / `dropped` + `详见`；对应文档已更新；没有裸 TODO。
 

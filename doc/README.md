@@ -121,6 +121,7 @@ vsched2/
     │   ├── scheduling-loop/       # existing：调度循环设计（design.md + 图）
     │   ├── blocking.md           # 阻塞队列/Waker/丢失唤醒
     │   ├── reentrancy.md         # existing：可重入总览
+    │   ├── trap.md               # existing：阶段 A4 trap 处理
     │   └── kernel-shadow-task.md # existing：内核影子任务
     ├── reference/
     │   ├── README.md             # 覆盖矩阵 + 契约卡模板

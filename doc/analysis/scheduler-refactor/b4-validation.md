@@ -82,7 +82,7 @@ applies_to:
 | 队列非空 | 入队一个 trap | 唤醒对应 CPU 的 handler；handler 取走并处理 | 走查 |
 | 每 CPU 一个 handler | `CPU_NUM=4` 初始化 | 4 个 handler；handler 固定队列 cpuid；不新建 | 走查 |
 | 同 vspace | K.pid == `CURRENT_VSPACE` | handler 直接处理；不切换 vspace | 走查 |
-| 跨 vspace | K.pid != `CURRENT_VSPACE` | 新建目标地址空间任务；handler 不切换 vspace | 走查 + 外部测例 |
+| 跨 vspace | K.pid != `CURRENT_VSPACE` | 复用同一 handler；未运行时设置 pid 后唤醒，运行中保持排队；不新建 handler | 走查 + 外部测例 |
 | 中断/普通内核任务 | `is_shadow=false` | 任意 vspace 处理；不要求切换 | 走查 |
 | TrapInfo 生命周期 | 处理过程中任务/进程表项 | 处理完成前有效；完成后 `dealloc` 一次 | 走查 |
 | 队列满 | 填满 `TRAP_WAIT_QUEUE_SIZE` | panic（Q-057） | 走查 |
@@ -110,8 +110,10 @@ applies_to:
 | 无在线任务 | 目标进程没有就绪/运行任务，接收队列非空 | 内核按接收队列优先级选目标进程；目标 `uschedule` 搬运 | 走查 + 外部测例 |
 | 优先级重置 | 接收队列搬空 | 接收队列优先级重置为最低 | 走查 |
 | 数据所有权 | 发送方写入后释放消息 | 接收方搬运/任务读取期间数据有效；无 use-after-free | 外部测例 |
-| 队列满 | 填满接收队列 | panic（当前策略） | 走查 |
+| 队列满 | 填满接收队列 | 插入接口返回失败；不 panic、不静默丢弃 | 走查 |
 | 发送方优先级来源 | 发送方按进程约定传入优先级 | 调度模块不推导/不解析消息；接收队列按传入值更新 | 走查 |
+| 队列布局/容量 | 初始化 `PROCESS_NUM` 条队列，填满一条 | 独立数组按 pid 索引；容量默认 16；满时返回失败；任务指针/数据可被目标 `uschedule` 搬运 | 走查 |
+| 安全边界 | 其它进程写入目标队列 | 只能写任务指针 + 数据；不能解引用目标 `Task`；VVAR 无硬件隔离，按受信进程模型 | 走查 |
 
 ### G8 用户栈池
 
@@ -127,10 +129,10 @@ applies_to:
 
 | 场景 | 步骤 | 期望 | 方式 |
 |---|---|---|---|
-| 无任务 | 调度器无就绪任务 | 切换到 idle 任务；进入 WFI | 走查 |
+| 无任务 | 调度器无就绪任务 | OS 提供的 idle 任务运行并进入 WFI；调度器不自建等待上下文 | 走查 |
 | 时钟中断唤醒 | 空闲时来时钟中断 | idle 任务被唤醒；重新检查调度器 | 走查 + 外部测例 |
 | 入队唤醒 | 空闲时其它 CPU 入队任务 | 不依赖主动 IPI；目标 CPU 由时钟中断醒来 | 走查 |
-| 删除等待上下文 | 搜索 `SCHEDULER_WAIT_CONTEXT` | 不再使用；初始化不创建 | 编译 + 走查 |
+| 删除等待上下文 | 搜索 `SCHEDULER_WAIT_CONTEXT` | 调度器不再使用；初始化不创建；idle 由 OS 实现 | 编译 + 走查 |
 
 ### G10 `Context`/汇编/OS 约定
 
@@ -138,7 +140,7 @@ applies_to:
 |---|---|---|---|
 | `into_user` | `kschedule` 选用户进程后调用 | 进入 `uschedule` 第 1 步；不是 `run_task` | 走查 + 外部测例 |
 | `into_kernel` | 用户调度器需要内核 | 进入 `trap_entry` 参数 2 → `kschedule` | 走查 |
-| 删除 `into_user_context` | 搜索 | 无调用；OS 不再实现 | 编译 + 走查 |
+| `into_user_context` 保留/删除 | 按 Q-064 结论检查 | 若保留：仅 K 调用，契约使用传入 Task；若删除：无调用、OS 不再实现 | 编译 + 走查 |
 | 删除 `utok_schedule`/`krun_utask` | 搜索汇编标签/Rust 函数 | 不存在；`raw_*` 跳转表同步 | 编译 + 走查 |
 | 汇编返回值 | `raw_kschedule`/`raw_uschedule` | 只返回设计规定的跳转目标；无旧 `krun_utask` 分支 | 走查 |
 

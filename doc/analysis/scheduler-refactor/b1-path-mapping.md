@@ -12,7 +12,7 @@ applies_to:
 
 > 基线：tag `stage-a-design-closed`（commit `5a8c4f4`）。本文把 A 阶段设计中的入口/出口逐条映射到现行代码，只记录差异，不给出实施步骤；接口细节见 [B2](b2-interface-changes.md)，改动分组见 [B3](b3-change-inventory.md)，验证见 [B4](b4-validation.md)。
 >
-> 2026-12-08 更新：Q-058/Q-059/Q-062 已关闭；Q-059 的设计修改在 commit `841d97a`，相关路径已按新设计更新。
+> 2026-12-08 更新：Q-058/Q-059/Q-060/Q-061/Q-062/Q-063/Q-065 已关闭；Q-059 的设计修改在 commit `841d97a`，相关路径已按新设计更新。Q-064 仍为 `leaning`。
 
 ## 问题与方法
 
@@ -41,7 +41,7 @@ applies_to:
 | 目标设计 | 用户 trap 的上下文保存到 per-CPU K；`CURRENT_TASK = K`，`K.pid = U.pid`，`IN_KERNEL = true`，K 状态 `Blocked`；入队 `TrapItem(is_shadow = true)`，唤醒 handler。[scheduling-loop/design.md:101](../../design/scheduling-loop/design.md) |
 | 差异 | `缺失`。用户 trap 的保存、K 的取得、`is_shadow` 标记、handler 唤醒都没有实现。 |
 | 受影响接口 | `TrapInfo::from_task` 的入参由 U 变为 K；OS trap 入口需要取得 K；`Task::pid/set_pid`；`Context`/汇编入口。 |
-| 关联 Q | Q-058 已关闭（OS 通过 `current_shadow_task()` 取得 K）；Q-061（跨 vspace 任务如何创建）仍 open。 |
+| 关联 Q | Q-058 已关闭（OS 通过 `current_shadow_task()` 取得 K）；Q-061 已关闭（复用预创建 handler）。 |
 
 ### P-02 内核态同步 trap / 异常
 
@@ -58,9 +58,9 @@ applies_to:
 |---|---|
 | 现行实现 | `trap_type == 1 && privilege == 0`：处理 `IS_SLEEPING`，分配/复用 trap 栈，先 `push_trap(None, None)`，再把当前任务置 `Ready` 并 `push_prev_task(Ready)`；休眠上下文直接返回 `kschedule`。[main_loop.rs:131](../../../src/main_loop.rs#L131) |
 | 目标设计 | 参数 1 且 `IN_KERNEL == true`：当前内核任务状态置 `Ready`，`TrapInfo(is_shadow = false)` 入队，并把任务放入就绪队列；随后进入 `kschedule`。中断可由任意 vspace 处理。[scheduling-loop/design.md:106](../../design/scheduling-loop/design.md)、[trap.md:70](../../design/trap.md) |
-| 差异 | `部分对齐`。中断任务来源一致；`is_shadow` 缺失；现行经 `push_prev_task`，目标改为直接放入就绪队列并进入 `kschedule`；“休眠上下文”属于现行 `wait_for_runnable_task` 机制，目标设计改为 idle 任务（Q-063）。 |
+| 差异 | `部分对齐`。中断任务来源一致；`is_shadow` 缺失；现行经 `push_prev_task`，目标改为直接放入就绪队列并进入 `kschedule`；“休眠上下文”属于现行 `wait_for_runnable_task` 机制；目标设计删除该机制，idle 由 OS 实现（Q-063 已关闭）。 |
 | 受影响接口 | `TrapItem`、`IS_SLEEPING`/等待上下文、idle 任务。 |
-| 关联 Q | Q-063（idle 任务）。 |
+| 关联 Q | Q-063 已关闭（idle 由 OS 实现）。 |
 
 ### P-04 `push_prev_task`
 
@@ -79,7 +79,7 @@ applies_to:
 | 目标设计 | 更新内核调度器最高优先级；读 K 状态：`Ready` → `run_shadow_task`，`Blocked` → 只选内核任务，`Running` → 进程选择后选内核任务或 `into_user`。[scheduling-loop/design.md:126](../../design/scheduling-loop/design.md) |
 | 差异 | `缺失`。K 分支、`run_shadow_task`、`into_user` 进入用户调度器都不存在；现行 `ktask_schedule` 会代替用户调度器选用户任务，与 I-02 冲突。 |
 | 受影响接口 | `TaskState`、`Context::into_user`、`Scheduler::pop_task`、优先级。 |
-| 关联 Q | Q-063、Q-064。 |
+| 关联 Q | Q-064。 |
 
 ### P-06 `uschedule`
 
@@ -89,7 +89,7 @@ applies_to:
 | 目标设计 | 先从接收队列迁移任务、写 TCB、置状态/action、入就绪队列；接收队列优先级重置；更新进程/全局优先级；比较后决定 `into_kernel` 或取任务；`kschedule` 从第 1 步进入。[scheduling-loop/design.md:140](../../design/scheduling-loop/design.md) |
 | 差异 | `缺失`接收队列迁移和优先级协议；`utask_schedule` 只处理“本进程/其它进程”两分支，没有“当前 > 全局则陷入内核”的比较；进入位置也不是设计规定的第 1 步。 |
 | 受影响接口 | 接收队列、`Task` 唤醒数据、优先级、`Context::into_kernel`。 |
-| 关联 Q | Q-060、Q-065；Q-062 已关闭（发送方优先级来源由进程约定）。 |
+| 关联 Q | Q-060/Q-062/Q-065 已关闭。 |
 
 ### P-07 `run_task`
 
@@ -107,7 +107,7 @@ applies_to:
 | 现行实现 | 没有该函数。内核态运行用户任务由 `krun_utask` + `run_coroutine_into_user`/`run_thread_into_user` 完成；内核直接恢复用户任务并设置 `IN_KERNEL = false`。[main_loop.rs:731](../../../src/main_loop.rs#L731)、[main_loop.rs:897](../../../src/main_loop.rs#L897) |
 | 目标设计 | 回收空栈、`current_stack = K` 的栈、K 状态 `Running`、`CURRENT_TASK = U`、恢复 K 保存的用户 trap 上下文。[scheduling-loop/design.md:190](../../design/scheduling-loop/design.md) |
 | 差异 | `缺失`。`krun_utask` 的职责是“内核选用户任务并直接恢复”，与目标“只恢复 K”不同，不能直接改名复用。 |
-| 受影响接口 | `Context::into_user_context`（目标应删除）、`Task::restore_context`、K 的栈。 |
+| 受影响接口 | `Context::into_user_context`（Q-064 待定：倾向保留给 K）、`Task::restore_context`、K 的栈。 |
 
 ### P-09 `trap_handler`
 
@@ -117,7 +117,7 @@ applies_to:
 | 目标设计 | 每 CPU 一个预创建 handler，只在初始化时创建；handler 从固定 cpuid 的队列取 trap；不调用 `switch_vspace`；用 `is_shadow` 判断 K，跨 vspace 时新建目标地址空间任务；完成后 K `Ready`。[trap.md:34](../../design/trap.md)、[scheduling-loop/design.md:203](../../design/scheduling-loop/design.md) |
 | 差异 | `冲突`。共享池/动态创建、运行时选队列、handler 内切换 vspace、`TrapItem` 无 `is_shadow` 都与目标相反。 |
 | 受影响接口 | `TrapInfo::new_handler`、`TrapItem`、`Scheduler::push_trap`、`switch_vspace`、`Task::pid/set_pid`。 |
-| 关联 Q | Q-061；Q-058 已关闭。 |
+| 关联 Q | Q-058/Q-061 已关闭。 |
 
 ### P-10 `thread_entry`
 
@@ -136,7 +136,7 @@ applies_to:
 | 目标设计 | `kschedule` 在进程选择阶段更新全局优先级；`uschedule` 在任务选择阶段更新；VVAR 只共享最高优先级；内核计算同时计入接收队列与就绪队列。[scheduling-loop/design.md:132](../../design/scheduling-loop/design.md)、[cross-process-wake.md:74](../../design/cross-process-wake.md) |
 | 差异 | `部分对齐`。现有“每 CPU 一个 `highest_prio`”结构可复用，但没有接收队列项；`process_schedule` 的扫描方式与“kschedule 更新”时机不同。 |
 | 受影响接口 | `ProcessInfo.highest_prio`、`update_prio`、`Scheduler::pop_task`、接收队列。 |
-| 关联 Q | Q-065；Q-062 已关闭（发送方优先级来源由进程约定）。 |
+| 关联 Q | Q-060/Q-062/Q-065 已关闭。 |
 
 ### P-12 栈与 `take_current_stack`
 
@@ -174,7 +174,7 @@ applies_to:
 | 目标设计 | 每进程 VVAR 接收队列；发送方写任务指针 + `u64` 数据 + 更新优先级，不碰目标就绪队列/TCB；目标 `uschedule` 搬运并写 TCB。[cross-process-wake.md:41](../../design/cross-process-wake.md)、[communication.md:102](../../design/communication.md) |
 | 差异 | `缺失`。跨进程唤醒目前直接推目标就绪队列，与 I-01/I-03 相反。 |
 | 受影响接口 | `wake`/`wake_task`、`Task` 唤醒数据、`ProcessInfo`、`VvarData`、`uschedule`。 |
-| 关联 Q | Q-060、Q-065；Q-062 已关闭（发送方优先级来源由进程约定）。 |
+| 关联 Q | Q-060/Q-062/Q-065 已关闭。 |
 
 ### P-16 空闲等待
 
@@ -184,7 +184,7 @@ applies_to:
 | 目标设计 | Q-018 决定不使用 `SCHEDULER_WAIT_CONTEXT`，核心闲时等待由 idle 任务实现；调度循环设计没有展开 idle 任务。[kernel-shadow-task.md:168](../../design/kernel-shadow-task.md) |
 | 差异 | `冲突`（目标要求删除）且 `缺失`（idle 任务未设计）。 |
 | 受影响接口 | `SCHEDULER_WAIT_CONTEXT`、`IS_SLEEPING`、`wait_irqs`、初始化。 |
-| 关联 Q | Q-063。 |
+| 关联 Q | Q-063 已关闭（idle 由 OS 实现）。 |
 
 ### P-17 `Context` 与汇编入口
 
@@ -192,7 +192,7 @@ applies_to:
 |---|---|
 | 现行实现 | `Context::into_user(ustack)` 文档约定“在空栈中进入 `run_task`”；`into_user_context(task)` 用于内核直接恢复用户线程；`trap_type == 2` 返回 `utok_schedule`；汇编有 `raw_utok_schedule`/`raw_krun_utask`。[interface.rs:104](../../../src/interface.rs#L104)、[main_loop.rs:415](../../../src/main_loop.rs#L415)、[arch/riscv.rs:294](../../../src/arch/riscv.rs#L294) |
 | 目标设计 | `kschedule` 通过 `into_user` 进入用户态 `uschedule` 的第 1 步；内核→用户不再由内核选用户任务；`run_shadow_task` 恢复 user trap；`utok_schedule`/`krun_utask` 不再需要。[scheduling-loop/design.md:168](../../design/scheduling-loop/design.md)、[scheduling-loop/design.md:261](../../design/scheduling-loop/design.md) |
-| 差异 | `冲突`。`into_user` 的进入点语义要改；`into_user_context` 要删除；汇编标签/返回值协议要重写。 |
+| 差异 | `冲突`。`into_user` 的进入点语义要改；`into_user_context` 是否删除待 Q-064（分析倾向保留给 K）；汇编标签/返回值协议要重写。 |
 | 受影响接口 | `Context::into_user`、`Context::into_user_context`、`arch/riscv.rs`、`arch/x86.rs`。 |
 | 关联 Q | Q-064。 |
 
@@ -211,8 +211,8 @@ applies_to:
 |---|---|---|---|
 | O-01 | 同步 trap：`set_state(Blocked)` → `push_prev_task` → `push_trap` | `set_state(Blocked)` → `push_trap` → `kschedule` | 已解决（Q-059）：`trap_entry` 不再调用 `push_prev_task`，handler 提前置 `Ready` 不会与后续入队冲突。[main_loop.rs:93](../../../src/main_loop.rs#L93) |
 | O-02 | 中断：`push_trap` → `set_state(Ready)` → `push_prev_task` | `set_state(Ready)` → `push_trap` → 放入就绪队列 → `kschedule` | 已解决（Q-059）：不再经过 `push_prev_task`；中断任务直接进入就绪队列。 |
-| O-03 | `kschedule` 内循环等待并重试 | `kschedule` 单次选择，无任务时由 idle 任务等待 | 现行 `wait_for_runnable_task` 与 Q-018 冲突；Q-063 仍 open。 |
-| O-04 | `utask_schedule` 先比较“是否本进程”，再由 kschedule 选用户任务 | `uschedule` 先比较当前/全局，再取任务 | 现行“内核替用户选任务”与 I-02 冲突；Q-064 仍 open。 |
+| O-03 | `kschedule` 内循环等待并重试 | `kschedule` 单次选择，无任务时由 OS idle 任务承担等待 | 现行 `wait_for_runnable_task` 与 Q-018 冲突；Q-063 已关闭（idle 由 OS 实现）。 |
+| O-04 | `utask_schedule` 先比较“是否本进程”，再由 kschedule 选用户任务 | `uschedule` 先比较当前/全局，再取任务 | 现行“内核替用户选任务”与 I-02 冲突；Q-064 仍 `leaning`。 |
 
 ## 覆盖检查
 
@@ -239,7 +239,7 @@ applies_to:
 
 - 目标设计的主干路径中，`thread_entry` 和 `run_task` 的协程部分最接近现状；`kschedule`/`uschedule`/`run_shadow_task`/用户 trap 入口/接收队列基本缺失。
 - 仍有两处属于“顺序或所有权冲突”，不能按现状改名实现：内核替用户选任务（O-04）、事件源/trap 队列接入（P-14）。同步 trap 的入队顺序（O-01）已由 Q-059 的 `trap_entry` 修改解决。
-- Q-058/Q-059/Q-062 已关闭；剩余 5 个实现细节仍 open：Q-060（`Task` 唤醒数据）、Q-061（跨 vspace 任务创建）、Q-063（idle 任务）、Q-064（`Context` 进入点语义）、Q-065（接收队列 VVAR 布局）。
+- Q-058/Q-059/Q-060/Q-061/Q-062/Q-063/Q-065 已关闭；仅 Q-064（K 恢复使用 `Task::restore_context` 还是 `Context::into_user_context`）仍为 `leaning`。
 - 所有 `design/` 文档已按用户确认标为 `decided`；`decided` 表示目标已批准，剩余 P1 项在对应 C 切片前关闭。
 
 ## 相关文档

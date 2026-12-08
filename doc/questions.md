@@ -8,7 +8,7 @@
 - `leaning`：有倾向，未拍板。
 - `decided`：已决定；`详见` 指向 decision/design。
 - `dropped`：考虑过并放弃；保留，记录负结论。
-- 当前阶段：阶段 B 差异分析完成，设计文档已标 `decided`；Q-060/Q-061/Q-063/Q-064/Q-065 待关闭，关闭后再生成 C 实施切片。
+- 当前阶段：阶段 B 差异分析完成，设计文档已标 `decided`；仅 Q-064 待关闭，关闭后再生成 C 实施切片。
 - 优先级：`P0` 不解决就无法写当前切片的 design/plan；`P1` 当前切片可绕过、但下一片前必须解决；`P2` 重构完成前；`P3` 清理/以后。
 - 排序：`## Open`（open/leaning）按主题分节，每个主题内先 `P0 → P3`、同优先级按 `Q-ID` 升序；`## Closed`（decided/dropped）是单表，不按主题分节，整表先 `P0 → P3`、再按 `Q-ID` 升序。
 - P0 速查：暂无。
@@ -24,8 +24,7 @@
 
 | ID | 优先级 | 问题 | 类型 | 影响 | 现状/倾向 | 阻塞谁 | 详见 | 状态 |
 |---|---|---|---|---|---|---|---|---|
-| Q-060 | P1 | 接收方通过 `Task` 接口把 `u64` 唤醒数据写入 TCB 的方法名/签名/读写语义/原子性是什么？是否需要 getter？ | 接口 | `Task`/OS 适配/接收队列 | D-005 只规定“写一个 `u64` 并保证原子性”，未定义方法；候选 `set_wake_data(u64)` + `wake_data() -> u64`，待确认 | G7 | [B2·T-03](analysis/scheduler-refactor/b2-interface-changes.md)、[B2·设计缺口](analysis/scheduler-refactor/b2-interface-changes.md#设计缺口b-阶段新发现) | open |
-| Q-064 | P1 | `Context::into_user` 是否确认签名不变、语义改为进入 `uschedule` 第 1 步？`into_user_context` 是否删除？ | 接口 | `Context`/OS 汇编入口 | 目标要求内核选进程后进入用户调度器；现行 `into_user` 进入 `run_task`，`into_user_context` 由内核直接恢复用户线程 | G6/G10 | [B2·C-01/C-02](analysis/scheduler-refactor/b2-interface-changes.md)、[B1·P-17](analysis/scheduler-refactor/b1-path-mapping.md#p-17-context-与汇编入口) | open |
+| Q-064 | P1 | `Context::into_user` 是否确认签名不变、语义改为进入 `uschedule` 第 1 步？K 恢复使用 `Task::restore_context` 还是 `Context::into_user_context`？ | 接口 | `Context`/OS 汇编入口 | 已确认 `into_user` 语义；倾向保留 `into_user_context` 供 K 使用，删除普通用户线程的 `krun_utask`/`run_thread_into_user`；待 OS 确认实现是否使用传入的 Task 指针 | G6/G10 | [Q-064 分析](analysis/scheduler-refactor/q-064-context-restore.md)、[B2·C-01/C-02](analysis/scheduler-refactor/b2-interface-changes.md) | leaning |
 
 ### 可重入与并发
 
@@ -41,14 +40,11 @@
 
 | ID | 优先级 | 问题 | 类型 | 影响 | 现状/倾向 | 阻塞谁 | 详见 | 状态 |
 |---|---|---|---|---|---|---|---|---|
-| Q-061 | P1 | 跨 vspace trap 的新建任务是否由 `TrapInfo::new_handler` 创建？它是否属于“每 CPU 预创建 handler”池？如何避免重复创建和生命周期错误？ | 接口 | `TrapInfo`/初始化/handler 生命周期 | A4 一方面说 handler 只预创建、之后不再创建，另一方面说跨 vspace 要新建目标任务；`new_handler` 目前既用于初始化池，也用于池空时动态创建 | G5 | [B1·P-09](analysis/scheduler-refactor/b1-path-mapping.md#p-09-trap_handler)、[B2·R-03](analysis/scheduler-refactor/b2-interface-changes.md) | open |
 
 ### 共享数据与初始化
 
 | ID | 优先级 | 问题 | 类型 | 影响 | 现状/倾向 | 阻塞谁 | 详见 | 状态 |
 |---|---|---|---|---|---|---|---|---|
-| Q-063 | P1 | 删除 `SCHEDULER_WAIT_CONTEXT` 后，idle 任务如何创建、优先级/栈如何设置、空闲时如何被 trap/时钟中断唤醒？ | 设计 | 空闲等待/初始化/栈 | Q-018 已决定不用等待上下文、由 idle 任务等待，但调度循环设计没有展开 idle 任务；现行 `wait_for_runnable_task` 仍依赖等待上下文 | G9 | [B1·P-16](analysis/scheduler-refactor/b1-path-mapping.md#p-16-空闲等待)、[B2·N-01](analysis/scheduler-refactor/b2-interface-changes.md) | open |
-| Q-065 | P1 | 接收队列在 VVAR 中的布局、容量、按 pid 索引方式是什么？VVAR 为所有进程共享同一份，发送方可写目标进程接收队列，安全边界如何落实？ | 设计 | VVAR/接收队列/初始化 | VVAR 是全局共享数据（`vdso_helper` 文档），不是每进程私有；需要决定 `ReceiveQueue` 数组大小、`mut_cfg` 容量、溢出策略和跨进程写入的访问规则 | G7 | [B2·E-08](analysis/scheduler-refactor/b2-interface-changes.md)、[B2·设计缺口](analysis/scheduler-refactor/b2-interface-changes.md#设计缺口b-阶段新发现) | open |
 | Q-019 | P3 | `KERNEL_SCHEDULER` / `KERNEL_STACKS` 是否还需要放在 VVAR？能否直接用 `USER_SCHEDULER` / `STACK_HANDLER`？ | 实现 | 共享数据/初始化 | 计划改为私有数据 | 延期/后续 | [可重入·共享数据](<draft/可重入分析/调度器可重入设计文档.md#空间维度共享数据列表>) | leaning |
 | Q-028 | P3 | `user_init` 中“用户态不需要初始化 `CURRENT_TASK`/`IN_KERNEL`/`STACK_HANDLER`/`CURRENT_VSPACE`”是否成立？ | 实现 | 初始化 | 存疑 | 延期/后续 | [api.rs:267](../src/api.rs#L267) | open |
 | Q-047 | P3 | 删除事件源后，是否可简化进程的初始化过程，合并`process_init`和`user_init`？ | 实现 | 初始化 | 存疑 | 延期/后续 | [api.rs:153](../src/api.rs#L153)、[api.rs:258](../src/api.rs#L258) | open |
@@ -101,6 +97,10 @@
 | Q-052 | P1 | 已确定实现用户态可重入，是否要同时实现内核态可重入？ | 设计 | 内核可重入/同步 | 不实现；内核调度器保持关中断 | — | [分析·Q关联](analysis/reentrancy/q-dependencies.md)、[设计·可重入](design/reentrancy.md) | decided |
 | Q-055 | P1 | vDSO 共享代码如何选择用户态/内核态的 IRQ 实现？ | 接口 | IRQ/特权级/共享代码 | 新增 `Irq` interface；中断状态直接使用 `usize`；用户态实现为 no-op，内核态使用架构实现；vtable 选择沿用现有“特权级 + 地址空间”机制，不需要新增选择逻辑 | 阶段 A1/接口 | [interface.rs:72](../src/interface.rs#L72)、[IRQ 接口设计](design/irq-interface.md)、[共享调度器模块代码实现设计](<draft/新版设计/共享调度器模块代码实现设计.md>)、[Q-050](questions.md) | decided |
 | Q-056 | P1 | TrapInfo 引用的任务在 trap 处理完成前如何保证生命周期？ | 设计 | trap/生命周期 | TrapInfo 中的任务在该 trap 处理完成前必须有效；其所属进程表项也不能在仍有引用时清理（或由任务持有进程生命周期引用） | A4/trap | [调度循环设计](design/scheduling-loop/design.md)、[Q-024](questions.md) | decided |
+| Q-060 | P1 | 接收方通过 `Task` 接口把 `u64` 唤醒数据写入 TCB 的方法名/签名/读写语义/原子性是什么？是否需要 getter？ | 接口 | `Task`/OS 适配/接收队列 | 只需 `Task::set_wake_data(u64)`，不提供 getter；任务从自身 TCB 读取；写入必须是单次原子 `u64` 写 | — | [设计·跨进程唤醒](design/cross-process-wake.md)、[设计·通信](design/communication.md) | decided |
+| Q-061 | P1 | 跨 vspace trap 的新建任务是否由 `TrapInfo::new_handler` 创建？它是否属于“每 CPU 预创建 handler”池？如何避免重复创建和生命周期错误？ | 接口 | `TrapInfo`/初始化/handler 生命周期 | 由 `TrapInfo::new_handler` 创建，属于预创建池；只在内核启动阶段为每个 CPU 创建一个，后续不再创建，只唤醒 | — | [设计·trap](design/trap.md)、[设计·调度循环](design/scheduling-loop/design.md) | decided |
+| Q-063 | P1 | 删除 `SCHEDULER_WAIT_CONTEXT` 后，idle 任务如何创建、优先级/栈如何设置、空闲时如何被 trap/时钟中断唤醒？ | 设计 | 空闲等待/初始化/栈 | idle 任务不由调度器管理，由 OS 自行实现；调度模块只删除等待上下文相关路径 | — | [设计·调度循环](design/scheduling-loop/design.md)、[设计·内核影子任务](design/kernel-shadow-task.md) | decided |
+| Q-065 | P1 | 接收队列在 VVAR 中的布局、容量、按 pid 索引方式是什么？安全边界如何落实？ | 设计 | VVAR/接收队列/初始化 | 每进程一条无锁队列 + 一个优先级字段；建议独立 `RECEIVE_QUEUES` 数组按 pid 索引，不塞入 `ProcessInfo`；容量默认 16；满时插入接口返回失败；VVAR 全局可写，安全边界是 API 约定而非硬件隔离 | — | [设计·跨进程唤醒·接收队列布局](design/cross-process-wake.md#接收队列布局q-065) | decided |
 | Q-002 | P2 | “事件源”接口是否改名？改成什么？ | 接口 | 接口/OS 适配 | 事件源已删除；旧问题关闭 | — | [0003 计划](plans/0003-scheduler-refactor/README.md) | dropped |
 | Q-004 | P2 | 删除 `TrapInfo::new_handler` / `IdleHandler` 后，trap 处理任务和 `SCHEDULER_WAIT_CONTEXT` 如何创建？ | 接口 | trap/初始化 | 不删除；保留 `new_handler` / `IdleHandler` | — | [0003 计划](plans/0003-scheduler-refactor/README.md) | decided |
 | Q-017 | P2 | 多核唤醒/IPI 策略：恢复主动 IPI，还是只靠时钟中断？ | 实现 | 多核/唤醒 | 不主动 IPI；休眠核心由时钟中断唤醒 | — | [scheduler.rs:373](../src/schedule/scheduler.rs#L373)、[Q-050](questions.md) | decided |

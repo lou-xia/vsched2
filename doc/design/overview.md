@@ -142,11 +142,7 @@ status: decided
 
 ## 未决 Q
 
-- Q-060：`Task` 唤醒数据接口。
-- Q-061：跨 vspace trap 的新建任务与预创建 handler 的关系。
-- Q-063：idle 任务设计。
-- Q-064：`Context::into_user` 进入点语义与 `into_user_context` 删除确认。
-- Q-065：接收队列的 VVAR 布局、容量与安全边界。
+- Q-064：`Context::into_user` 进入点语义，以及 K 恢复使用 `Task::restore_context` 还是 `Context::into_user_context`。
 
 ## 相关文档
 

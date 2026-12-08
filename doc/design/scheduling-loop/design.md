@@ -24,7 +24,7 @@ applies_to:
 - VVAR 只共享最高优先级，进程选择在内核，用户只做是否陷入内核（即切换进程或运行内核态任务）的判断；
 - 把 IRQ 状态、上下文和栈的保存/恢复边界写清楚。
 
-**非目标**：不展开 trap 原因对应的业务处理；不设计无锁化；不修改代码；不重复 `kernel-shadow-task.md` 的状态机细节。
+**非目标**：不展开 trap 原因对应的业务处理；不设计无锁化；不修改代码；不重复 `kernel-shadow-task.md` 的状态机细节；不设计 idle 任务（由 OS 实现，Q-063）。
 
 ## 模型
 
@@ -202,27 +202,29 @@ applies_to:
 
 ### [`trap_handler`（独立任务，非调度循环）](任务切换模型-trap_handler（0003新版）.png)
 
-**职责**：处理 `TrapInfo`；简单 trap 内联，复杂/可能阻塞的 trap 新建任务；完成后把被 trap 任务（可能为 K）置 `Ready`。
+**职责**：处理 `TrapInfo`；简单 trap 内联，复杂/可能阻塞的 trap 新建普通任务；完成后把被 trap 任务（可能为 K）置 `Ready`。
 
-handler 在**内核初始化时预创建并阻塞**，之后只被唤醒，不再创建新 handler。
+handler 在**内核初始化时由 `TrapInfo::new_handler` 为每个 CPU 预创建一个**并阻塞，数量固定为 `CPU_NUM`；之后只被唤醒，不再创建新 handler（Q-061）。
 
 **时序**：
 
-1. 内核初始化时创建并阻塞，等待 trap 唤醒；
-2. 从 `TrapWaitQueue` 与未来的异步系统调用队列取得原任务和 trap 参数：
+1. 内核初始化时为每个 CPU 创建一个并阻塞，等待 trap 唤醒；
+2. 从 `TrapWaitQueue` 与未来的异步系统调用队列取得原任务和 trap 参数（取之前检查队首目标 vspace；若当前 handler 不在目标 vspace，则不取，等待唤醒路径设置 pid）：
    1. 未取到 trap 参数时阻塞，唤醒后返回第 2 步；
    2. 取到 trap 参数：继续后续步骤；
 3. 判断 trap 是否耗时或可能阻塞：
    1. 不耗时/不阻塞：继续判断地址空间；
-   2. 耗时/可能阻塞：新建任务处理，唤醒被 trap 任务由新建任务负责（见第 5、6 步），返回第 2 步；
+   2. 耗时/可能阻塞：新建普通任务处理（不是新的 handler），唤醒被 trap 任务由新建任务负责（见第 5、6 步），返回第 2 步；
 4. 判断是否可在当前地址空间处理：
    1. trap 是中断，或关联任务**不是影子任务**（即可在任意地址空间处理）：可直接处理；
    2. 关联任务是影子任务 K：用 K 的 pid 与 `CURRENT_VSPACE` 比较；
       1. 相同：直接处理；
-      2. 不同：新建目标地址空间的任务处理该 trap，handler 不切换 vspace，唤醒被 trap 任务由新建任务负责（见第 5、6 步），返回第 2 步；
+      2. 不同：handler 不切换 vspace，也不新建 handler；该 trap 不应已被取出，若已取出则放回队列，等 handler 下一次在目标 vspace 被唤醒时处理。唤醒前由唤醒路径把 handler 的 pid 设为 K.pid；handler 运行中不修改其 pid（见 trap.md 的 vspace 规则）；
 5. 若存在阻塞的原任务：阻塞任务的设置状态为 `Ready`；
 6. 若存在阻塞的原任务且不是影子任务：将任务放回就绪队列；
 7. 返回第 2 步。
+
+handler 数量固定为 `CPU_NUM`；跨 vspace trap 复用同一个 handler，不动态创建（Q-061）。trap 入队时若 handler 正在运行且目标 vspace 不同，不唤醒；handler 返回队列后，由唤醒路径按队首 trap 的目标 vspace 设置 pid 并唤醒。
 
 有关trap处理的更多内容见[trap.md](../trap.md)。
 
@@ -288,11 +290,7 @@ handler 在**内核初始化时预创建并阻塞**，之后只被唤醒，不�
 ## 未决 Q
 
 - Q-024/Q-056 已关闭，结论见 `trap_handler` 的 vspace/生命周期规则。
-- Q-060：`Task` 唤醒数据接口；`uschedule` 搬运接收队列时需要写 TCB。
-- Q-061：跨 vspace trap 的新建任务与预创建 handler 的关系。
-- Q-063：idle 任务设计。
-- Q-064：`into_user` 进入 `uschedule` 的 OS 入口语义与 `into_user_context` 删除确认。
-- Q-065：接收队列的 VVAR 布局、容量与安全边界。
+- Q-064：`into_user` 进入 `uschedule` 的 OS 入口语义，以及 K 恢复使用 `Task::restore_context` 还是 `Context::into_user_context`。
 
 ## 验证
 

@@ -6,7 +6,8 @@
 |---|---|---|
 | [overview.md](overview.md) | decided | Layer 2 架构总览：问题、系统上下文、核心模型、执行/调度层次、通信边界、模块边界和不变量 |
 | [irq-interface.md](irq-interface.md) | decided | 阶段 A1：`Irq`/`usize` 状态、用户态/内核态 vtable、共享代码替换 |
-| [task-model/README.md](task-model/README.md) | decided | 任务模型：`TaskState`/`SchedAction` 状态图；完整设计待补 |
+| [task-model/design.md](task-model/design.md) | draft | 任务树、目标任务模型、任务/通信/调度的职责与访问边界；状态图见 [目录索引](task-model/README.md) |
+| [concurrency-and-idle.md](concurrency-and-idle.md) | draft | 同步与中断边界，以及 idle 的任务身份、选择和休眠唤醒候选方案；不重复枚举调度路径 |
 | [user-interrupt-context.md](user-interrupt-context.md) | superseded | 历史过渡稿；已被 D-004 / `kernel-shadow-task.md` 取代 |
 | [scheduling-loop/design.md](scheduling-loop/design.md) | decided | A2 调度循环目标路径：影子任务、trap、kschedule/uschedule、run_task/run_shadow_task；最新图见 [图索引](scheduling-loop/README.md) |
 | [cross-process-wake.md](cross-process-wake.md) | decided | 跨进程唤醒的问题、VVAR 接收队列方案和未决项；选型见 [D-005](../decisions/0005-receive-queue-priority-and-tcb-data.md) |

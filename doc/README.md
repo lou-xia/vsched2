@@ -78,6 +78,7 @@
 |---|---|---|---|---|
 | [编译命令.md](编译命令.md) | reference 素材 | 怎么编译调度模块 | current | 并入 `reference/build-and-test.md` |
 | [文档整理计划.md](文档整理计划.md) | plan | 文档落地的阶段与顺序 | draft | 保留在 doc/ 作为文档落地记录；完成后归档 |
+| [同步、中断与 idle](design/concurrency-and-idle.md) | design | 同步保护、中断边界与 idle 候选方案 | draft | 保留在 `design/`；已替代原 CPU 视角草稿 |
 | [共享调度器模块设计文档](draft/新版设计/共享调度器模块设计文档.md) | design | 任务模型、事件源、调度路径、可重入方向 | draft | 拆到 `design/*` |
 | [共享调度器模块代码实现设计](draft/新版设计/共享调度器模块代码实现设计.md) | design | 模块职责、接口、数据结构、上下文保存约定 | draft | 接口→`reference/interfaces.md`；结构→`reference/module-map.md`；设计→`design/*` |
 | [数据结构修改](draft/新版设计/数据结构修改.md) | design 素材 | TCB、Trap、状态字段的修改提案 | draft | 转成接口变更表或 design 的差异表，不单独保留 |
@@ -111,6 +112,7 @@ vsched2/
     │   ├── README.md             # existing：设计索引/状态
     │   ├── overview.md           # existing：Layer 2 架构总览
     │   ├── irq-interface.md      # existing：阶段 A1 IRQ 接口设计
+    │   ├── concurrency-and-idle.md # existing：同步、中断与 idle 候选方案
     │   ├── user-interrupt-context.md  # existing：用户态任务中断上下文
     │   ├── cross-process-wake.md # existing：跨进程唤醒
     │   ├── communication.md      # existing：事件源/接收队列通信方案

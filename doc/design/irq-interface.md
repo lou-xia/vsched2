@@ -1,5 +1,5 @@
 ---
-status: draft
+status: decided
 applies_to:
   - src/interface.rs
   - src/api.rs
@@ -109,6 +109,10 @@ pub trait Irq {
 | `Task::set_irq_state/get_irq_state` 使用 `IrqSave::State` | 使用 `usize` | 与接口状态一致 |
 | 用户态/内核态共用编译时实现 | 两套 vtable | 用户态 no-op，内核态执行特权指令 |
 | 共享代码直接依赖 `kernel_guard` | 仅内核实现依赖 | 缩小共享代码的架构依赖 |
+
+## 未决 Q
+
+暂无。
 
 ## 验证
 

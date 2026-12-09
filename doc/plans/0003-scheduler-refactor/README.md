@@ -12,12 +12,12 @@ applies_to:
 
 # 调度模块重构计划
 
-> 当前处于**计划制定阶段**：还没有可执行实施步骤。先收束设计，再对照新设计与旧实现做差异分析，最后由差异生成实施切片。
+> 当前处于计划制定阶段：阶段 A（设计收束）和阶段 B（差异分析）已完成，design 已标 `decided`；Q-058–Q-065 已全部关闭。C 阶段实施切片尚未生成。
 
 ## 背景与目标
 
-- 新版调度循环图已经完成，但 `design/scheduling-loop/design.md` 的文字路径表仍按旧 D-001 编写；设计尚未收束，不能直接按图改代码。
-- IRQ 开关机制需要从共享代码的编译时 `kernel_guard` 改为接口，这是跨调度循环、trap、通信和可重入的前置设计。
+- A 阶段已把 `design/scheduling-loop/design.md` 从旧 D-001 重写为影子任务路径，并与其他设计一起标为 `decided`；B 阶段已完成新设计与现行代码的差异分析。
+- A1 已设计 `Irq` 接口替代共享代码中的编译时 `kernel_guard`；代码实施尚未开始。
 - trap/通信、可重入和栈仍有未决设计；先写实施步骤会固化这些假设。
 - 非目标：本文档不在计划阶段改代码；不重复 design/reference 的完整论证；不把未定设计写成可执行步骤。
 
@@ -118,11 +118,27 @@ applies_to:
 - 不能自动测试的部分，写清场景走查；
 - 编译目标、feature、`CPU_NUM` 和外部 OS 测例。
 
+### B 的产出
+
+- [B1：路径映射](../../analysis/scheduler-refactor/b1-path-mapping.md)：入口/出口的现行实现、目标设计、差异与代码锚点。
+- [B2：接口变更表](../../analysis/scheduler-refactor/b2-interface-changes.md)：`Task`/`Context`/`TrapInfo`/`Irq`/队列/优先级/栈/初始化的旧→新→理由；附 Q-058–Q-065 的关闭结论。
+- [B3：改动清单与依赖](../../analysis/scheduler-refactor/b3-change-inventory.md)：G0–G11 分组、依赖图、并行批次、独立编译/验证边界、需单独评审的接口。
+- [B4：验证方案](../../analysis/scheduler-refactor/b4-validation.md)：构建矩阵、分组场景、外部 OS 测例、不能自动验证的部分。
+
+### B 的结论
+
+- 主干路径中 `thread_entry` 和 `run_task` 的协程部分与目标最接近；`kschedule`/`uschedule`/`run_shadow_task`/用户 trap 入口/接收队列基本缺失。
+- 两处冲突不能靠改名解决：内核替用户调度器选任务（B1/P-05）、事件源/trap 队列接入（B1/P-14）；同步 trap 的入队顺序已由 Q-059 解决。
+- Q-058–Q-063、Q-065 已关闭：K 通过 `current_shadow_task()` 获取；`trap_entry` 不再调用 `push_prev_task`；`Task::set_wake_data(u64)`；handler 每 CPU 预创建；发送方优先级来源由进程约定；idle 由 OS 实现；接收队列按 pid 独立数组。
+- Q-064 已关闭：`restore_context` 拆为 `restore_thread_context`/`restore_trap_context`，新增 `context_type`（`Thread`/`Coroutine`/`Trap`），删除 `into_user_context`；K 在 `kschedule` 切换地址空间后用 `restore_trap_context`。
+- `design/` 已按用户确认标为 `decided`；`decided` 表示目标已批准，不表示剩余 Q 已关闭。
+
 ### B 的完成门槛
 
-- 每个设计差异有代码锚点；
-- 接口变更表可评审；
-- 能按依赖把改动分组，并说明每组如何验证。
+- 每个设计差异有代码锚点：已完成（B1）。
+- 接口变更表可评审：已完成（B2）；Q-058–Q-065 已全部关闭。
+- 能按依赖把改动分组，并说明每组如何验证：已完成（B3/B4）。
+- 未完成项：无设计缺口；C 切片尚未生成，按用户要求暂不开始。
 
 ## 阶段 C：实施切片
 
@@ -149,10 +165,12 @@ applies_to:
 
 ## 当前状态
 
-- 当前所在：阶段 A 已完成；下一步进入阶段 B（差异分析）。A1–A5 已完成设计收束。
-- 已关闭的相关 Q：Q-049、Q-050、Q-051、Q-052、Q-053、Q-054、Q-055、Q-007、Q-018、Q-048。
-- 延期 Q：Q-019、Q-028、Q-047；不阻塞阶段 A 完成。
-- 在 A/B 完成前，不更新为 `active`，不写实施步骤。
+- 当前所在：阶段 B（差异分析）已完成；B 产出见 [B1](../../analysis/scheduler-refactor/b1-path-mapping.md)–[B4](../../analysis/scheduler-refactor/b4-validation.md)。
+- Q-058–Q-063、Q-065 已关闭；所有 `design/` 文档已标 `decided`。
+- Q-058–Q-065 已全部关闭；C 阶段实施切片尚未生成，按用户要求暂不开始；当前不预设切片顺序，也不写占位步骤。
+- 已关闭的相关 Q：Q-049、Q-050、Q-051、Q-052、Q-053、Q-054、Q-055、Q-007、Q-018、Q-048、Q-058、Q-059、Q-060、Q-061、Q-062、Q-063、Q-064、Q-065。
+- 延期 Q：Q-019、Q-028、Q-047；不阻塞 B，但 Q-047 会影响删除事件源后的初始化合并。
+- 在 C 切片生成前，本计划保持 `draft`，不更新为 `active`。
 
 ## 相关文档
 

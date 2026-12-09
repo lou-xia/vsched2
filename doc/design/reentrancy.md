@@ -1,5 +1,5 @@
 ---
-status: draft
+status: decided
 applies_to:
   - src/interface.rs
   - src/main_loop.rs
@@ -83,6 +83,10 @@ applies_to:
 - 同步的单位是**逻辑原子性数据集合**，不是单个原子变量；边界如何划定还需后续分析。
 - `highest_prio[cpu]` 是单写者、内核只读、旧值可接受的集合；per-CPU K 下同核无用户-用户交错，因此当前没有同步影响。
 - 同核用户-用户/用户-内核交错、条件变化后的后果，以及其它多字段集合的分析见 [same-core-sync.md](../analysis/reentrancy/same-core-sync.md)。Q-054 已决定本次不修改多步状态更新。
+
+## 未决 Q
+
+暂无。
 
 ## 验证
 

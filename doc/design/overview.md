@@ -1,5 +1,5 @@
 ---
-status: draft
+status: decided
 ---
 
 # 架构总览
@@ -20,8 +20,11 @@ status: draft
 **目标**：
 
 - 对于问题1：明确OS与调度器之间的接口边界，并使用接口适配不同OS中不同类型的TCB、栈等底层数据结构。
+  - 见架构图中，使用共享的任务接口兼容了用户态和内核态两种任务
 - 对于问题2：用 `Task` 统一线程、协程和 trap 处理等执行流，并设计兼容多种执行流的调度循环。
+  - 见架构图中，任务的线程让出、协程让出、trap三种上下文均进入调度器的处理流程中。
 - 对于问题3：通过 vDSO 在内核态/用户态复用同一套调度框架，并明确进程选择与任务选择的层次，统一优先级语义。
+  - 见架构图中，vDSO共享区域（橙色区域）复用了调度的数据与逻辑，并通过共享全局优先级实现用户态与内核态的优先级互通。
 - 对于问题4：以接收队列作为通信与调度的接口边界，通信不能直接操作任务内部数据，不能跨进程访问调度队列的完整内容；
 
 **非目标**：
@@ -30,9 +33,7 @@ status: draft
 
 ## 系统上下文
 
-![调度器结构图](../draft/重构后设计图/项目结构图/调度器项目结构图.png)
-
-![跨特权级复用结构图](../draft/重构后设计图/项目结构图/调度器跨特权级复用结构图.png)
+![调度器结构图](../draft/重构后设计图/项目结构图/调度器项目结构图（2.0版）.png)
 
 - **同一份调度代码**通过 vDSO 映射到内核态和用户态；
 - **数据**按特权级、进程/地址空间和 CPU 分开；
@@ -129,7 +130,7 @@ status: draft
 - D-004 已接受，D-001 已 superseded；用户任务使用影子任务。
 - Q-049 已选择直接恢复 per-CPU K；Q-051/Q-052 不实现内核影子任务/内核态可重入。
 - Q-053/Q-054 本次暂不实现；Q-050 已关闭。
-- `design/scheduling-loop/design.md` 的文字路径表仍待从 D-001 重写为 D-004/Q-049；最新图见 [设计图索引](scheduling-loop/README.md)。
+- `design/scheduling-loop/design.md` 已按 D-004/Q-049 重写并标为 `decided`；与现行代码的差异见 [阶段 B 分析](../analysis/scheduler-refactor/README.md)。
 - 代码现状见 `reference/`（待建）；不要把本文当现状。
 
 ## 阅读路径
@@ -139,6 +140,10 @@ status: draft
 - **调度开发者**：本文“调度层次/执行模型” → [scheduling-loop/design.md](scheduling-loop/design.md) → [reentrancy.md](reentrancy.md)；
 - **通信开发者**：本文“通信边界” → [communication.md](communication.md) → [cross-process-wake.md](cross-process-wake.md)；
 - **评审者**：本文“关键不变量/限制” → [decisions/](../decisions/README.md) → [questions.md](../questions.md)。
+
+## 未决 Q
+
+暂无。
 
 ## 相关文档
 

@@ -63,7 +63,7 @@ applies_to:
 1. 硬件关中断，保存 trap 原因，切换到 trap_vector；
 2. 切换到预保存栈，保存必要寄存器；
 3. 判断 `into_kernel` 入口、用户态入口、内核态入口，选择传给 `trap_entry` 的参数（2/1/0）；
-   1. 用户态入口：通过 `current_shadow_task()` 取得当前核心的影子任务 K，把 trap 上下文保存到 K；
+   1. 用户态发生的内核态 trap 入口（不是 `privilege == 1` 的用户态中断）：通过 `current_shadow_task()` 取得当前核心的影子任务 K，把 trap 上下文保存到 K；
    2. 内核态入口：把 trap 上下文保存到 `CURRENT_TASK`；
 4. 进入 `trap_entry`。
 
@@ -129,7 +129,7 @@ applies_to:
 
 **时序**：
 
-1. 更新内核调度器最高优先级；
+1. 合并各核心的 `highest_prio`，更新内核调度器最高优先级（每个进程一个值，不是 per-CPU 数组）；
 2. 读取 K 的 `TaskState`：
    1. `Ready`：按 K 的 pid 切换地址空间并更新 `CURRENT_VSPACE`（与内核任务选择后的地址空间切换对应），设置 `CURRENT_TASK` 为影子任务，跳转 `run_shadow_task`。
    2. `Blocked`：跳过进程选择，只在内核调度器取出最高优先级任务，按需切换地址空间并更新`CURRENT_VSPACE`，设置 `CURRENT_TASK`，跳转`run_task`。
@@ -202,29 +202,35 @@ applies_to:
 
 ### [`trap_handler`（独立任务，非调度循环）](任务切换模型-trap_handler（0003新版）.png)
 
-**职责**：处理 `TrapInfo`；简单 trap 内联，复杂/可能阻塞的 trap 新建普通任务；完成后把被 trap 任务（可能为 K）置 `Ready`。
+**职责**：启动 handler 循环从 `TrapWaitQueue` 取 `TrapInfo`；简单 trap 直接处理；耗时、可能阻塞或目标 vspace 不同时创建一次性任务；完成后把被 trap 任务（可能为 K）置 `Ready`。
 
-handler 在**内核初始化时由 `TrapInfo::new_handler` 为每个 CPU 预创建一个**并阻塞，数量固定为 `CPU_NUM`；之后只被唤醒，不再创建新 handler（Q-061）。
+启动 handler 在**内核初始化时由 `TrapInfo::new_handler` 为每个 CPU 创建一个**，数量固定为 `CPU_NUM`；之后不再创建新 handler，也不在 TrapInfo 处理中阻塞（Q-061）。
 
 **时序**：
 
-1. 内核初始化时为每个 CPU 创建一个并阻塞，等待 trap 唤醒；
-2. 从 `TrapWaitQueue` 与未来的异步系统调用队列取得原任务和 trap 参数（取之前检查队首目标 vspace；若当前 handler 不在目标 vspace，则不取，等待唤醒路径设置 pid）：
-   1. 未取到 trap 参数时阻塞，唤醒后返回第 2 步；
-   2. 取到 trap 参数：继续后续步骤；
+1. 内核初始化时为每个 CPU 创建一个启动 handler，进入“等待 trap 队列”的循环；
+2. 从 `TrapWaitQueue` 取得一条 TrapInfo 和原任务：
+   1. 未取到：阻塞等待队列；唤醒后返回第 2 步；
+   2. 取到：继续；
 3. 判断 trap 是否耗时或可能阻塞：
-   1. 不耗时/不阻塞：继续判断地址空间；
-   2. 耗时/可能阻塞：新建普通任务处理（不是新的 handler），唤醒被 trap 任务由新建任务负责（见第 5、6 步），返回第 2 步；
-4. 判断是否可在当前地址空间处理：
-   1. trap 是中断，或关联任务**不是影子任务**（即可在任意地址空间处理）：可直接处理；
-   2. 关联任务是影子任务 K：用 K 的 pid 与 `CURRENT_VSPACE` 比较；
+   1. 不耗时/不阻塞：进入第 4 步；
+   2. 耗时/可能阻塞：创建一条一次性任务处理该 TrapInfo，由它负责唤醒原任务；启动 handler 返回第 2 步；
+4. 判断目标 vspace：
+   1. 中断，或关联任务**不是影子任务**（可任意 vspace 处理）：直接处理；
+   2. 关联任务是影子任务 K：用 K 的 pid 与 `CURRENT_VSPACE` 比较：
       1. 相同：直接处理；
-      2. 不同：handler 不切换 vspace，也不新建 handler；该 trap 不应已被取出，若已取出则放回队列，等 handler 下一次在目标 vspace 被唤醒时处理。唤醒前由唤醒路径把 handler 的 pid 设为 K.pid；handler 运行中不修改其 pid（见 trap.md 的 vspace 规则）；
-5. 若存在阻塞的原任务：阻塞任务的设置状态为 `Ready`；
-6. 若存在阻塞的原任务且不是影子任务：将任务放回就绪队列；
-7. 返回第 2 步。
+      2. 不同：创建目标 vspace 的一条一次性任务处理该 TrapInfo，由它负责唤醒原任务；启动 handler 返回第 2 步；
+5. 直接处理：唤醒原任务（K 置 `Ready`；普通内核任务放回就绪队列）；
+6. 返回第 2 步。
 
-handler 数量固定为 `CPU_NUM`；跨 vspace trap 复用同一个 handler，不动态创建（Q-061）。trap 入队时若 handler 正在运行且目标 vspace 不同，不唤醒；handler 返回队列后，由唤醒路径按队首 trap 的目标 vspace 设置 pid 并唤醒。
+**一次性任务**（与启动 handler 不是同一类型）：
+
+- 由 `TrapInfo::handle` 在耗时、阻塞、跨 vspace 三种情况下创建；
+- 只处理一条 TrapInfo，不直接访问 `TrapWaitQueue`；
+- 可以阻塞、可以切换 vspace，不受启动 handler 的“不阻塞/不切 vspace”限制；
+- 完成后唤醒原任务并释放自己。
+
+启动 handler 数量固定为 `CPU_NUM`；之后新建的只有一次性任务，不新建 handler（Q-061）。
 
 有关trap处理的更多内容见[trap.md](../trap.md)。
 
@@ -234,7 +240,7 @@ handler 数量固定为 `CPU_NUM`；跨 vspace trap 复用同一个 handler，�
 
 **时序**：
 
-1. 若核心数>1：切换到空栈；
+1. 若核心数>1 或 `context_type() != Coroutine`：切换到空栈；
 2. `SchedAction`设为`JustBlock`，根据原 `SchedAction`判断（JustBlock/Exit/Yield/Block）：
    1. `Action == Exit`：状态设为`Exited`；
    2. `Action == Yield`：状态设为`Ready`
@@ -287,7 +293,7 @@ handler 数量固定为 `CPU_NUM`；跨 vspace trap 复用同一个 handler，�
 | 栈由调度器/线程共用（临时） | 沿用临时设计：多核 `thread_entry` 切换到空栈 | Q-016 已关闭 |
 | `Context::into_user` 负责分配用户栈 | 调度模块从 per-CPU 用户栈池取栈，传入 `into_user` | Q-035；接口不变 |
 | `Task::restore_context()` 通用恢复 | 拆分为 `restore_thread_context()` 和 `restore_trap_context()` | 线程上下文同特权级恢复；trap 上下文执行 `sret`；避免 OS 按 TCB 类型猜语义（Q-064） |
-| 无上下文类型查询 | 新增 `Task::context_type() -> ContextType`，取值为 `Thread`/`Coroutine`/`Trap` | `run_task` 据此选择协程分支、`restore_trap_context` 或 `restore_thread_context`；K 固定为 `Trap` |
+| `is_coroutine() -> bool` | 删除，改用 `Task::context_type() -> ContextType`（`Thread`/`Coroutine`/`Trap`） | `run_task`/`thread_entry` 据此选择协程分支、`restore_trap_context` 或 `restore_thread_context`；K 固定为 `Trap`；布尔接口无法表达 trap |
 | `Context::into_user_context(task)` | 删除 | 功能由 `Task::restore_trap_context()` 替代 |
 
 ## 未决 Q

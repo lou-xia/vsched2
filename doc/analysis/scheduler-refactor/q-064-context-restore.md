@@ -63,7 +63,7 @@ applies_to:
 
 - `Task::restore_thread_context()`：恢复线程上下文，同特权级。
 - `Task::restore_trap_context()`：恢复 trap 上下文，执行 `sret`/`iret`；恢复后的特权级由保存的上下文决定。
-- 新增 `ContextType { Thread, Coroutine, Trap }` 和 `Task::context_type() -> ContextType`：`run_task` 据此选择协程分支、`restore_trap_context()` 或 `restore_thread_context()`，避免 OS 按 TCB 类型猜语义。
+- 新增 `ContextType { Thread, Coroutine, Trap }` 和 `Task::context_type() -> ContextType`，取代 `is_coroutine()`；`run_task` 据此选择协程分支、`restore_trap_context()` 或 `restore_thread_context()`，避免 OS 按 TCB 类型猜语义。
 - `Context::into_user_context`：删除，其功能由 `Task::restore_trap_context()` 替代。
 - K 恢复：`run_shadow_task` 调用 `K.restore_trap_context()`；K 固定是 trap 上下文，不需要查询。
 - 内核任务被 trap：`run_task` 按 `context_type()` 分支：`Trap` 调用 `restore_trap_context()`，`Thread` 调用 `restore_thread_context()`，`Coroutine` 走 `poll`。

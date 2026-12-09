@@ -33,15 +33,25 @@ applies_to:
 
 ## 路径映射
 
-### P-01 用户态 trap 入口
+### P-01 用户态中断（保持未实现）
 
 | 项 | 内容 |
 |---|---|
-| 现行实现 | `trap_entry` 在 `privilege == 1` 时 `unimplemented!`；用户态中断分支也只有 `todo!` 和一段不可达的 `push_prev_task`。[main_loop.rs:121](../../../src/main_loop.rs#L121)、[main_loop.rs:216](../../../src/main_loop.rs#L216) |
-| 目标设计 | 用户 trap 的上下文保存到 per-CPU K；`CURRENT_TASK = K`，`K.pid = U.pid`，`IN_KERNEL = true`，K 状态 `Blocked`；入队 `TrapItem(is_shadow = true)`，唤醒 handler。[scheduling-loop/design.md:101](../../design/scheduling-loop/design.md) |
-| 差异 | `缺失`。用户 trap 的保存、K 的取得、`is_shadow` 标记、handler 唤醒都没有实现。 |
-| 受影响接口 | `TrapInfo::from_task` 的入参由 U 变为 K；OS trap 入口需要取得 K；`Task::pid/set_pid`；`Context`/汇编入口。 |
-| 关联 Q | Q-058 已关闭（OS 通过 `current_shadow_task()` 取得 K）；Q-061 已关闭（复用预创建 handler）。 |
+| 现行实现 | `trap_entry` 在 `privilege == 1` 时 `unimplemented!`；用户态中断分支只有 `todo!` 和一段不可达的 `push_prev_task`。[main_loop.rs:121](../../../src/main_loop.rs#L121)、[main_loop.rs:216](../../../src/main_loop.rs#L216) |
+| 目标设计 | `privilege == 1` 表示**在用户态处理的中断**；本轮重构明确不做，保持未实现。 |
+| 差异 | `缺失`（有意不实现），不属于影子任务 K 的范围。 |
+| 受影响接口 | 无。 |
+| 关联 Q | 无；不要在 C 阶段误实现为 K 路径。 |
+
+### P-01A 用户态发生的内核态 trap（K 路径）
+
+| 项 | 内容 |
+|---|---|
+| 现行实现 | 用户态进入内核态 trap 后，现行代码按 `privilege == 0` 当作内核任务处理；没有 K，也没有 `IN_KERNEL == false` 分支。[main_loop.rs:63](../../../src/main_loop.rs#L63) |
+| 目标设计 | 参数 0/1 且 `IN_KERNEL == false`：把上下文保存到 per-CPU K；`CURRENT_TASK = K`，`K.pid = U.pid`，`IN_KERNEL = true`，K 状态 `Blocked`；入队 `TrapItem(is_shadow = true)`，唤醒 handler。[scheduling-loop/design.md:101](../../design/scheduling-loop/design.md) |
+| 差异 | `缺失`。用户态发生的内核态 trap 与“内核态自身被 trap”不同，现行路径没有区分；K 的取得、`is_shadow`、handler 唤醒都没有实现。 |
+| 受影响接口 | `TrapInfo::from_task` 的入参是 K（K 也是 trap 上下文的内核态任务，不需要为 K 改语义）；OS trap 入口需要取得 K；`Task::pid/set_pid`；`Context`/汇编入口。 |
+| 关联 Q | Q-058 已关闭（OS 通过 `current_shadow_task()` 取得 K）；Q-061 已关闭（handler 只在启动时创建）。 |
 
 ### P-02 内核态同步 trap / 异常
 
@@ -76,8 +86,8 @@ applies_to:
 | 项 | 内容 |
 |---|---|
 | 现行实现 | `kschedule` 循环：`process_schedule` → `ktask_schedule`；返回 2 时 `wait_for_runnable_task` 后重试；没有 K 分支。[main_loop.rs:368](../../../src/main_loop.rs#L368)、[main_loop.rs:576](../../../src/main_loop.rs#L576) |
-| 目标设计 | 更新内核调度器最高优先级；读 K 状态：`Ready` → 按 K.pid 切换地址空间并更新 `CURRENT_VSPACE` → `run_shadow_task`；`Blocked` → 只选内核任务；`Running` → 进程选择后选内核任务或 `into_user`。[scheduling-loop/design.md:126](../../design/scheduling-loop/design.md) |
-| 差异 | `缺失`。K 分支（含 K 的地址空间切换）、`run_shadow_task`、`into_user` 进入用户调度器都不存在；现行 `ktask_schedule` 会代替用户调度器选用户任务，与 I-02 冲突。 |
+| 目标设计 | 更新内核调度器最高优先级；读 K 状态：`Ready` → 按 K.pid 切换地址空间并更新 `CURRENT_VSPACE` → `run_shadow_task`；`Blocked` → 只选内核任务；`Running` → 进程选择后选内核任务或 `into_user`；任务只从就绪队列取，不再遍历事件源。[scheduling-loop/design.md:126](../../design/scheduling-loop/design.md) |
+| 差异 | `缺失`。K 分支（含 K 的地址空间切换）、`run_shadow_task`、`into_user` 进入用户调度器都不存在；任务来源仍是事件源数组，需改为仅就绪队列；现行 `ktask_schedule` 会代替用户调度器选用户任务，与 I-02 冲突。 |
 | 受影响接口 | `TaskState`、`Context::into_user`、`Scheduler::pop_task`、优先级。 |
 | 关联 Q | Q-064 已关闭。 |
 
@@ -86,8 +96,8 @@ applies_to:
 | 项 | 内容 |
 |---|---|
 | 现行实现 | `uschedule(stack_status)` 循环：`process_schedule` → `utask_schedule`；本进程有任务则 `set_current_task` 后返回 0（汇编进入 `run_task`）；否则 `into_kernel`。[main_loop.rs:391](../../../src/main_loop.rs#L391)、[main_loop.rs:623](../../../src/main_loop.rs#L623) |
-| 目标设计 | 先从接收队列迁移任务、写 TCB、置状态/action、入就绪队列；接收队列优先级重置；更新进程/全局优先级；比较后决定 `into_kernel` 或取任务；`kschedule` 从第 1 步进入。[scheduling-loop/design.md:140](../../design/scheduling-loop/design.md) |
-| 差异 | `缺失`接收队列迁移和优先级协议；`utask_schedule` 只处理“本进程/其它进程”两分支，没有“当前 > 全局则陷入内核”的比较；进入位置也不是设计规定的第 1 步。 |
+| 目标设计 | 先从接收队列迁移任务、写 TCB、置状态/action、入就绪队列；接收队列优先级重置；更新进程/全局优先级；比较后决定 `into_kernel` 或从本进程就绪队列取任务（不再遍历事件源）；`kschedule` 从第 1 步进入。[scheduling-loop/design.md:140](../../design/scheduling-loop/design.md) |
+| 差异 | `缺失`接收队列迁移和优先级协议；任务来源仍是事件源数组，需改为仅就绪队列；`utask_schedule` 只处理“本进程/其它进程”两分支，没有“当前 > 全局则陷入内核”的比较；进入位置也不是设计规定的第 1 步。 |
 | 受影响接口 | 接收队列、`Task` 唤醒数据、优先级、`Context::into_kernel`。 |
 | 关联 Q | Q-060/Q-062/Q-065 已关闭。 |
 
@@ -96,9 +106,9 @@ applies_to:
 | 项 | 内容 |
 |---|---|
 | 现行实现 | 协程：按 `stack_status` 取空栈，经 `coroutine_trampoline` 进 `run_coroutine`；线程：取线程栈后 `run_thread`。`run_coroutine` 用 `IrqSave` 恢复/关闭中断、`poll`、按 action 设置状态并 `push_prev_task`。[main_loop.rs:683](../../../src/main_loop.rs#L683)、[main_loop.rs:774](../../../src/main_loop.rs#L774)、[main_loop.rs:888](../../../src/main_loop.rs#L888) |
-| 目标设计 | 线程/协程切换/回收栈；设置 `Running`；线程恢复中断，按 `context_type()` 选择 `restore_trap_context()` 或 `restore_thread_context()`；协程恢复中断后 `poll`，返回后保存中断并关中断，按 `SchedAction` 设置状态并 `push_prev_task`。[scheduling-loop/design.md:170](../../design/scheduling-loop/design.md) |
-| 差异 | `部分对齐`。主体一致；`IrqSave` 要换成 `Irq` interface；线程栈“若调度器运行在空栈则回收”与现行 `stack_status` 参数需要对齐。 |
-| 受影响接口 | `Irq`、`Task::set/get_irq_state`、栈。 |
+| 目标设计 | 用 `context_type()` 替代 `is_coroutine()` 判断：`Coroutine` 走协程分支；`Thread`/`Trap` 走线程栈分支。设置 `Running`；`Trap` 用 `restore_trap_context()`，`Thread` 用 `restore_thread_context()`；协程恢复中断后 `poll`，返回后保存中断并关中断，按 `SchedAction` 设置状态并 `push_prev_task`。[scheduling-loop/design.md:170](../../design/scheduling-loop/design.md) |
+| 差异 | `部分对齐`。现行用 `is_coroutine()` 二分支、`restore_context()` 通用恢复；目标改为 `context_type()` 三分支和 `restore_thread_context()`/`restore_trap_context()`；`IrqSave` 要换成 `Irq` interface；线程栈“若调度器运行在空栈则回收”与现行 `stack_status` 参数需要对齐。 |
+| 受影响接口 | `Irq`、`Task::set/get_irq_state`、`Task::context_type`、`Task::restore_*`、栈。 |
 
 ### P-08 `run_shadow_task`
 
@@ -114,7 +124,7 @@ applies_to:
 | 项 | 内容 |
 |---|---|
 | 现行实现 | `TrapWaitQueue` 是事件源；共享 `idle_handlers` 阻塞队列，池空时调用 `TrapInfo::new_handler` 新建；handler 按运行时的 `cpu_id()` 选择队列；处理前 `handler.set_pid(pid)` 并 `switch_vspace(pid)`；处理后按任务状态置 `Ready`/`Exited` 并放回任务所属调度器。[trap_wait_queue.rs:114](../../../src/schedule/trap_wait_queue.rs#L114)、[trap_wait_queue.rs:201](../../../src/schedule/trap_wait_queue.rs#L201) |
-| 目标设计 | 每 CPU 一个预创建 handler，只在初始化时创建；handler 从固定 cpuid 的队列取 trap；不调用 `switch_vspace`；用 `is_shadow` 判断 K，跨 vspace 时新建目标地址空间任务；完成后 K `Ready`。[trap.md:34](../../design/trap.md)、[scheduling-loop/design.md:203](../../design/scheduling-loop/design.md) |
+| 目标设计 | 每 CPU 一个启动 handler，只在初始化时创建；handler 循环从固定 cpuid 的队列取 trap、不阻塞；不调用 `switch_vspace`；耗时/阻塞/跨 vspace 时创建一次性任务；完成后 K `Ready`。[trap.md:34](../../design/trap.md)、[scheduling-loop/design.md:203](../../design/scheduling-loop/design.md) |
 | 差异 | `冲突`。共享池/动态创建、运行时选队列、handler 内切换 vspace、`TrapItem` 无 `is_shadow` 都与目标相反。 |
 | 受影响接口 | `TrapInfo::new_handler`、`TrapItem`、`Scheduler::push_trap`、`switch_vspace`、`Task::pid/set_pid`。 |
 | 关联 Q | Q-058/Q-061 已关闭。 |
@@ -123,9 +133,9 @@ applies_to:
 
 | 项 | 内容 |
 |---|---|
-| 现行实现 | `CPU_NUM > 1` 或当前不是协程时切换到空栈；`thread_entry_phase2` 用 `set_action(JustBlock)` 读取旧 action，按 `Yield/Block/Exit/JustBlock` 设置状态并 `push_prev_task`；返回特权级/栈状态编码。[main_loop.rs:254](../../../src/main_loop.rs#L254)、[main_loop.rs:280](../../../src/main_loop.rs#L280) |
-| 目标设计 | 多核切换到空栈；`SchedAction` 设为 `JustBlock` 后按旧 action 设置 `Ready/Blocked/Exited`；`JustBlock` 报错；进入 `push_prev_task`。[scheduling-loop/design.md:229](../../design/scheduling-loop/design.md) |
-| 差异 | `已对齐`（除 `Irq` 替换外）。`thread_entry` 仍假设调用时已关中断，这与 A1 的 `resched` 约定一致。 |
+| 现行实现 | `CPU_NUM > 1` 或 `!is_coroutine()` 时切换到空栈；`thread_entry_phase2` 用 `set_action(JustBlock)` 读取旧 action，按 `Yield/Block/Exit/JustBlock` 设置状态并 `push_prev_task`；返回特权级/栈状态编码。[main_loop.rs:254](../../../src/main_loop.rs#L254)、[main_loop.rs:280](../../../src/main_loop.rs#L280) |
+| 目标设计 | 多核或 `context_type() != Coroutine` 时切换到空栈；`SchedAction` 设为 `JustBlock` 后按旧 action 设置 `Ready/Blocked/Exited`；`JustBlock` 报错；进入 `push_prev_task`。[scheduling-loop/design.md:229](../../design/scheduling-loop/design.md) |
+| 差异 | `部分对齐`。`is_coroutine()` 要换成 `context_type() != Coroutine`；其余路径一致；`Irq` 替换。`thread_entry` 仍假设调用时已关中断，这与 A1 的 `resched` 约定一致。 |
 | 受影响接口 | `Irq`（间接）。 |
 
 ### P-11 优先级与进程选择
@@ -133,8 +143,8 @@ applies_to:
 | 项 | 内容 |
 |---|---|
 | 现行实现 | `process_schedule` 调 `ProcessInfoTable::highest_prio_process` 扫描 `ProcessInfo.highest_prio[cpu]`；调度器在 `pop_task`/`push_task` 时通过 `update_prio` 写入该字段；`hightest_priority` 从事件源数组计算。[main_loop.rs:555](../../../src/main_loop.rs#L555)、[process_info.rs:104](../../../src/schedule/process_info.rs#L104)、[scheduler.rs:289](../../../src/schedule/scheduler.rs#L289) |
-| 目标设计 | `kschedule` 在进程选择阶段更新全局优先级；`uschedule` 在任务选择阶段更新；VVAR 只共享最高优先级；内核计算同时计入接收队列与就绪队列。[scheduling-loop/design.md:132](../../design/scheduling-loop/design.md)、[cross-process-wake.md:74](../../design/cross-process-wake.md) |
-| 差异 | `部分对齐`。现有“每 CPU 一个 `highest_prio`”结构可复用，但没有接收队列项；`process_schedule` 的扫描方式与“kschedule 更新”时机不同。 |
+| 目标设计 | `kschedule` 在进程选择阶段更新全局优先级；`uschedule` 在任务选择阶段更新；VVAR 只共享最高优先级；内核计算同时计入接收队列与就绪队列。新实现中优先级**不是 per-CPU**：每个进程只有一个综合最高优先级，需合并不同核心的 `highest_prio`。[scheduling-loop/design.md:132](../../design/scheduling-loop/design.md)、[cross-process-wake.md:74](../../design/cross-process-wake.md) |
+| 差异 | `部分对齐`。现行 `ProcessInfo.highest_prio` 是 `[AtomicIsize; CPU_NUM]`（per-CPU），目标要改为每进程一个值并合并各核心优先级；现有没有接收队列项；`process_schedule` 的扫描方式与“kschedule 更新”时机不同。 |
 | 受影响接口 | `ProcessInfo.highest_prio`、`update_prio`、`Scheduler::pop_task`、接收队列。 |
 | 关联 Q | Q-060/Q-062/Q-065 已关闭。 |
 
@@ -143,8 +153,8 @@ applies_to:
 | 项 | 内容 |
 |---|---|
 | 现行实现 | 用户栈池 `STACK_HANDLER: LazyInit<SpinMutex<StackHandler>>`，`StackHandler` 内部数组按 CPU 分槽但只有一把锁；内核栈池 `KERNEL_STACKS: SpinMutex<StackHandler>` 全局一把锁；`take_current_stack` 按任务特权级选池。[current.rs:126](../../../src/current.rs#L126)、[stack/handler.rs:92](../../../src/stack/handler.rs#L92)、[api.rs:414](../../../src/api.rs#L414) |
-| 目标设计 | 用户栈池由调度模块管理，按 per-CPU 获取栈后传给 `Context::into_user`；栈池及同步结构必须按 CPU 隔离。[trap.md:84](../../design/trap.md)、[scheduling-loop/design.md:286](../../design/scheduling-loop/design.md) |
-| 差异 | `冲突`。用户栈池只有数据分槽、仍是一把共享锁，不满足 I-11 的同步前提；`run_task`/`thread_entry`/`krun_utask` 都从同一把锁取栈。 |
+| 目标设计 | 用户栈池由调度模块管理，调度模块仍访问用户态 `StackHandler`，按 per-CPU 获取栈后传给 `Context::into_user`；栈池及同步结构必须按 CPU 隔离；删除 `set_current_stack` 的跨 CPU 使用检查。[trap.md:84](../../design/trap.md)、[scheduling-loop/design.md:286](../../design/scheduling-loop/design.md) |
+| 差异 | `冲突`。用户栈池只有数据分槽、仍是一把共享锁，不满足 I-11 的同步前提；`run_task`/`thread_entry`/`krun_utask` 都从同一把锁取栈；跨 CPU 使用检查是为已解决的历史问题保留的，目标删除。 |
 | 受影响接口 | `STACK_HANDLER`、`StackHandler`、`take_current_stack`、`Context::into_user`。 |
 | 关联 Q | Q-035 已关闭；实现侧问题由 B3 处理，不需要新 Q。 |
 
@@ -162,7 +172,7 @@ applies_to:
 | 项 | 内容 |
 |---|---|
 | 现行实现 | `Scheduler` 持 `sources: RwLock<Vec<EventSourceEntry, EVENT_SORCE_NUM>>`，就绪队列和 trap 队列都作为事件源注册；`init_sources` 为用户态 vtable 做地址翻译；`pop_task` 遍历事件源。[scheduler.rs:52](../../../src/schedule/scheduler.rs#L52)、[scheduler.rs:102](../../../src/schedule/scheduler.rs#L102)、[event_source.rs:119](../../../src/schedule/event_source.rs#L119) |
-| 目标设计 | 删除事件源；调度器只保留就绪队列；trap 队列不再计入优先级，handler 唤醒后进入就绪队列；通信队列在调度器外部。[communication.md:88](../../design/communication.md)、[trap.md:102](../../design/trap.md) |
+| 目标设计 | 删除事件源 `sources` 数组；`Scheduler` 仍保留 `ReadyQueue` 和 per-CPU `TrapWaitQueue`；trap 队列不再计入优先级，handler 唤醒后进入就绪队列；通信队列在调度器外部。[communication.md:88](../../design/communication.md)、[trap.md:102](../../design/trap.md) |
 | 差异 | `冲突`。`sources`、`EventSource`、`EVENT_SORCE_NUM`、`init_sources`、用户态 vtable 地址翻译都要删除或改写。 |
 | 受影响接口 | `Scheduler`、`ReadyQueue`、`TrapWaitQueue`、`user_init`、`EventSource`。 |
 
@@ -173,7 +183,7 @@ applies_to:
 | 现行实现 | 没有接收队列。`block_queue::wake_task` 取出目标任务后调用 `wake_ready`，经 `push_task` 把任务放入目标进程就绪队列；跨进程时直接操作目标调度器。[block_queue.rs:288](../../../src/block_and_wake/block_queue.rs#L288)、[block_queue.rs:371](../../../src/block_and_wake/block_queue.rs#L371)、[api.rs:291](../../../src/api.rs#L291) |
 | 目标设计 | 每进程 VVAR 接收队列；发送方写任务指针 + `u64` 数据 + 更新优先级，不碰目标就绪队列/TCB；目标 `uschedule` 搬运并写 TCB。[cross-process-wake.md:41](../../design/cross-process-wake.md)、[communication.md:102](../../design/communication.md) |
 | 差异 | `缺失`。跨进程唤醒目前直接推目标就绪队列，与 I-01/I-03 相反。 |
-| 受影响接口 | `wake`/`wake_task`、`Task` 唤醒数据、`ProcessInfo`、`VvarData`、`uschedule`。 |
+| 受影响接口 | `wake`/`wake_task` 语义限制为同进程用户任务/内核任务；跨进程使用新的接收队列接口；`Task::set_wake_data`、`ProcessInfo`、`VvarData`、`uschedule`。 |
 | 关联 Q | Q-060/Q-062/Q-065 已关闭。 |
 
 ### P-16 空闲等待
@@ -218,15 +228,15 @@ applies_to:
 
 | 设计入口 | 映射 | 状态 |
 |---|---|---|
-| trap 入口（OS 约定） | P-01/P-02/P-03/P-17 | 部分/缺失 |
-| `trap_entry` | P-01/P-02/P-03 | 部分 |
+| trap 入口（OS 约定） | P-01/P-01A/P-02/P-03/P-17 | 缺失/缺失/部分/部分 |
+| `trap_entry` | P-01/P-01A/P-02/P-03 | 缺失（有意）/缺失/部分/部分 |
 | `push_prev_task` | P-04 | 部分 |
 | `kschedule` | P-05 | 缺失 |
 | `uschedule` | P-06 | 缺失 |
 | `run_task` | P-07 | 部分 |
 | `run_shadow_task` | P-08 | 缺失 |
 | `trap_handler` | P-09 | 冲突 |
-| `thread_entry` | P-10 | 已对齐 |
+| `thread_entry` | P-10 | 部分 |
 | 优先级/进程选择 | P-11 | 部分 |
 | 栈/`take_current_stack` | P-12 | 冲突 |
 | IRQ | P-13 | 缺失 |

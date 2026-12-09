@@ -83,7 +83,7 @@ applies_to:
 - **数据传输接口**：接收方通过 `Task::set_wake_data(u64)` 把消息写入 TCB；不提供 getter，任务从自身 TCB 读取；写入需保证单次原子 `u64` 写（Q-060）。
 - **安全边界**：发送方只能写目标进程的接收队列，不能访问目标 TCB/就绪队列；接收方在自己的地址空间中搬运并写 TCB；跨进程只暴露任务指针和消息数据。
 - **无在线任务/抢占**：接收队列非空时目标进程仍参与进程选择；目标进程在 `uschedule` 安全点搬运；本轮不实现抢占，不强制切换当前用户任务。
-- **调度器**：只消费就绪队列，不再查询事件源。
+- **调度器**：任务选择只消费就绪队列，不再查询事件源；per-CPU `TrapWaitQueue` 由 trap handler 消费。
 
 ## 规则与不变量
 
@@ -135,7 +135,7 @@ applies_to:
 
 | 旧 | 新 | 理由 | 受影响代码 |
 |---|---|---|---|
-| 事件源注册在 `Scheduler.sources` | 删除事件源接入；调度器只保留就绪队列 | 通信队列移到调度器外部 | `src/schedule/` |
+| 事件源注册在 `Scheduler.sources` | 删除事件源接入；调度器保留就绪队列和 per-CPU `TrapWaitQueue` | 通信队列移到调度器外部；trap 队列不是通信事件源 | `src/schedule/` |
 | 每个事件源请求/响应双队列 | 请求队列按端点 + 每进程共享接收队列 | 接收队列汇聚 | `src/schedule/`、`src/block_and_wake/` |
 | 唤醒只看任务 | `wake(target, data)`；数据随接收队列传递，接收方搬运时经 Task 接口写入 TCB；接收队列参与优先级 | 发送方不直接访问目标 TCB；唤醒反映到进程选择 | `src/block_and_wake/`、`src/interface.rs` |
 | `BlockQueue` 仅进程内使用 | `BlockQueue` 可在 VVAR 共享；信号量表示消息数/等待 | 批处理唤醒与消息同步 | `src/block_and_wake/` |

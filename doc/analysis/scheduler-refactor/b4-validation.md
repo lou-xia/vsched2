@@ -168,7 +168,7 @@ applies_to:
 
 ## 外部 OS 测例清单
 
-> 这些测例在 async-os 仓执行；OS 侧现状、入口和新增测例见 [async-os 测试计划](../os-adaptation/test-plan.md) 与 [OS 改动清单](../os-adaptation/required-changes.md)。本节只列 vsched2 期望覆盖的场景。
+> 这些测例在 async-os 仓执行；OS 侧现状、入口和新增测例见 [async-os 测试计划](../../../../async-os/docs/analysis/os-adaptation/test-plan.md) 与 [OS 改动清单](../../../../async-os/docs/analysis/os-adaptation/required-changes.md)。本节只列 vsched2 期望覆盖的场景。
 
 | 测例 | 覆盖 | 期望 |
 |---|---|---|

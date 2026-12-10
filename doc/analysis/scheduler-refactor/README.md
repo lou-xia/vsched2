@@ -35,7 +35,7 @@ Q-058–Q-067、Q-069 已全部关闭；C 阶段可按 B3 的依赖生成切片�
 ## 相关文档
 
 - [OS 契约](os-contract.md)
-- [async-os 适配分析](../os-adaptation/README.md)
+- [async-os 适配分析](../../../../async-os/docs/analysis/os-adaptation/README.md)
 - [B1：路径映射](b1-path-mapping.md)
 - [B2：接口变更表](b2-interface-changes.md)
 - [B3：改动清单与依赖](b3-change-inventory.md)

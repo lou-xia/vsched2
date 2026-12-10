@@ -173,7 +173,7 @@ applies_to:
 
 ## OS 适配（独立工作流）
 
-- OS 仓 `../async-os` 的现状和改动清单见 [async-os 适配分析](../../analysis/os-adaptation/README.md)。
+- OS 仓 `../async-os` 的现状和改动清单见 [async-os 适配分析](../../../../async-os/docs/analysis/os-adaptation/README.md)。
 - vsched2 对 OS 的 vtable/ABI/接口契约见 [OS 契约](../../analysis/scheduler-refactor/os-contract.md)。
 - OS 侧修改（Task/TrapInfo/Context 实现、K/idle、用户态 vtable、接收队列、测试入口）**不进入本计划的 C 切片**；C 切片只处理 vsched2 仓，OS 适配应另立计划并以明确的接口版本为前置。
 
@@ -185,5 +185,5 @@ applies_to:
 - [通信设计](../../design/communication.md)
 - [问题台账](../../questions.md)
 - [文档整理计划](../../文档整理计划.md)
-- [async-os 适配分析](../../analysis/os-adaptation/README.md)
+- [async-os 适配分析](../../../../async-os/docs/analysis/os-adaptation/README.md)
 - [OS 契约](../../analysis/scheduler-refactor/os-contract.md)

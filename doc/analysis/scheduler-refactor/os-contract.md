@@ -11,7 +11,7 @@ applies_to:
 
 # 调度器侧 OS 契约
 
-> 本文只列 **vsched2** 为适配 async-os 必须提供/保证的接口、ABI 和验证边界；OS 仓的具体改动见 [async-os 适配改动清单](../os-adaptation/required-changes.md)。两份分析分开评审，未来计划也分开。
+> 本文只列 **vsched2** 为适配 async-os 必须提供/保证的接口、ABI 和验证边界；OS 仓的具体改动见 [async-os 适配改动清单](../../../../async-os/docs/analysis/os-adaptation/required-changes.md)。两份分析分开评审，未来计划也分开。
 
 ## 1. vDSO 生成与 vtable ABI
 
@@ -147,9 +147,9 @@ applies_to:
 
 ## 相关文档
 
-- [async-os 现状](../os-adaptation/current-state.md)
-- [async-os 改动清单](../os-adaptation/required-changes.md)
-- [async-os 测试计划](../os-adaptation/test-plan.md)
+- [async-os 现状](../../../../async-os/docs/analysis/os-adaptation/current-state.md)
+- [async-os 改动清单](../../../../async-os/docs/analysis/os-adaptation/required-changes.md)
+- [async-os 测试计划](../../../../async-os/docs/analysis/os-adaptation/test-plan.md)
 - [B1 路径映射](b1-path-mapping.md)
 - [B2 接口变更表](b2-interface-changes.md)
 - [B3 改动清单](b3-change-inventory.md)

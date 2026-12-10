@@ -1,0 +1,187 @@
+---
+status: draft
+applies_to:
+  - src/interface.rs
+  - src/api.rs
+  - src/main_loop.rs
+  - src/current.rs
+  - src/arch
+  - src/schedule
+  - src/stack
+  - src/block_and_wake
+---
+
+# C0：实施切片清单
+
+> C0 是 C 阶段的入口工作：从 B3 的改动清单和依赖生成实施切片并评审。本文不是实施记录，本阶段不改代码；C1+ 才是实施切片。C0 完成后，[0003 计划](README.md) 才从 `draft` 改为 `active`。
+
+## 切片总表
+
+| 切片 | 覆盖 B3 | 目标 | 前置 | 可并行 | OS 同步 |
+|---|---|---|---|---|---|
+| C1 | G1 | `Irq` interface 与共享代码替换 | C0 | C4 | S0 |
+| C2 | G2 | `Task`/`TrapInfo` 接口基线 | C1 | C3 | S0/S1 |
+| C3 | G3 | 删除事件源，保留 `TrapWaitQueue` | C1 | C2、C4 | — |
+| C4 | G4 | per-CPU 用户栈池，删除跨 CPU 检查 | C0 | C1、C2、C3 | — |
+| C5 | G5 | 接收队列与跨进程唤醒 | C2、C3 | C6 | S4 |
+| C6 | G6 | 影子任务 K 与 trap 入口 | C1、C2、C3 | C5 | S2 |
+| C7 | G7 | startup handler 与子服务任务 | C3、C6 | C5 | S2 |
+| C8 | G8 | `kschedule`/`uschedule`、优先级、`Context`/汇编 | C2–C7 | 无 | S5 |
+| C9 | G9 | idle 登记与选择 | C8 | C10 | S3 |
+| C10 | G10 | 初始化与进程生命周期收尾 | C1–C9 | C9 | S6 |
+
+依赖只指向更小序号；C4 可以在 C1 前开始，C1 合入后重做 IRQ 替换。C8 不拆分，避免“`kschedule` 已进入 `into_user`、`into_user` 仍进入 `run_task`”的中间态。
+
+## C1：`Irq` interface 与共享代码替换
+
+- **覆盖**：B3 G1；B2 I-01–I-04、T-01。
+- **目标**：新增 `pub trait Irq { fn disable() -> usize; fn restore(state: usize); }`，共享代码不再直接使用 `kernel_guard::IrqSave`；内核态架构实现，用户态 no-op；用户/内核各自初始化 vtable。
+- **不涉及**：调度循环重写、`Task` 其他接口、trap/K。
+- **接口影响**：
+  - 旧：`Task::set_irq_state(<IrqSave as BaseGuard>::State)` / `get_irq_state()`；
+  - 新：`usize`；
+  - 理由：共享代码不能按编译目标依赖 `kernel_guard`；用户态/内核态需要不同实现。
+- **代码锚点**：`src/interface.rs`（`Irq`）、`src/api.rs`、`src/main_loop.rs`、`src/schedule/trap_wait_queue.rs`、`src/current.rs`。
+- **文档更新**：`design/irq-interface.md`、B2 I-01–I-04、OS 契约的 Irq 节。
+- **验证**：`cd ../vdso_builder && CPU_NUM=4 cargo run`；用户态 no-op；内核态嵌套 `disable/restore` 走查；vtable 初始化非空。
+- **完成标准**：共享代码无 `IrqSave`；`Task` IRQ state 为 `usize`；用户/内核 vtable 各初始化一次。
+- **回滚/降级**：回退本切片；不保留半套 `Irq`/`IrqSave` 混用。
+
+## C2：`Task`/`TrapInfo` 接口基线
+
+- **覆盖**：B3 G2；B2 T-02–T-08、R-01/R-03/R-05/R-06。
+- **目标**：把 `Task`/`TrapInfo` 接口改成目标签名：删除 `TaskState::Blocking`；`context_type` 取代 `is_coroutine`；`restore_thread_context`/`restore_trap_context` 拆分；`set_wake_data(u64)`；`from_task(K)` 不特殊；`new_handler` 只建启动 handler 的语义先落文档/签名。
+- **不涉及**：handler 队列重写（C7）；调度循环（C8）；K 的创建（C6）。
+- **接口影响**：
+  - `restore_context` → `restore_thread_context`/`restore_trap_context`；理由：避免 OS 按 TCB 类型猜语义；
+  - `is_coroutine` → `context_type`（`Thread`/`Coroutine`/`Trap`）；理由：`bool` 无法表达 trap；
+  - 增加 `set_wake_data`；理由：接收方搬运时写 TCB；
+  - 删除 `Blocking`；理由：目标状态机不再需要过渡态。
+- **代码锚点**：`src/interface.rs`、`src/block_and_wake/block_queue.rs`、`src/main_loop.rs`。
+- **文档更新**：B2、`design/scheduling-loop`、`design/trap`、OS 契约的 Task/TrapInfo 节。
+- **验证**：库可编译；OS 适配桩编译（S0）；接口签名对照 B2；不能只靠本切片运行调度。
+- **完成标准**：目标签名齐全；旧接口无残留调用；OS 侧接口变更表可对照。
+- **回滚/降级**：回退接口；不与旧 `Blocking`/`is_coroutine` 混用。
+
+## C3：删除事件源，保留 `TrapWaitQueue`
+
+- **覆盖**：B3 G3；B2 E-01–E-05（`push_trap` 的 `is_shadow` 行为可随 C6/C7 落地）。
+- **目标**：删除 `Scheduler.sources` 和 `schedule::event_source`；`ReadyQueue` 直接作为 `Scheduler` 字段/内部接口，去掉 vtable；`TrapWaitQueue` 保留为 per-CPU 直接字段。
+- **不涉及**：接收队列（C5）；K/trap 入口（C6）；handler 重写（C7）。
+- **接口影响**：无 OS 签名变化；`user_init` 的事件源初始化受影响（后续 C10 收尾）。
+- **代码锚点**：`src/schedule/scheduler.rs`、`src/schedule/event_source.rs`、`src/schedule/ready_queue.rs`。
+- **文档更新**：B2 E-01–E-05、`design/scheduling-loop`、`design/communication`。
+- **验证**：编译；基本就绪队列 push/pop/优先级；trap 队列仍可用。
+- **完成标准**：`sources`/`event_source` 删除；`ReadyQueue` 无 vtable；`TrapWaitQueue` 未被误删。
+- **回滚/降级**：回退事件源删除；不保留“半删除”的 vtable 分支。
+
+## C4：per-CPU 用户栈池
+
+- **覆盖**：B3 G4；B2 S-01–S-03；S-04 仍延期。
+- **目标**：用户栈池按 CPU 隔离；`set_current_stack` 删除跨 CPU 检查；`take_current_stack`/`into_user` 按当前 CPU 取栈；保留调度模块对用户态 `StackHandler` 的访问。
+- **不涉及**：内核栈池（S-04）；`Context` 重写（C8）。
+- **接口影响**：无 OS 签名；`Context::into_user(ustack)` 签名不变，但 ustack 来源按 per-CPU。
+- **代码锚点**：`src/current.rs`、`src/stack/handler.rs`、`src/api.rs`。
+- **文档更新**：B2 S-01–S-03、OS 契约的栈约定。
+- **验证**：编译；单核/多核线程/协程切换；`SMP=4` 栈不跨核复用。
+- **完成标准**：每 CPU 独立锁/栈池；跨 CPU 检查删除有说明；`into_user` 取栈来源正确。
+- **回滚/降级**：回退 per-CPU 化；保留全局锁作为临时降级。
+
+## C5：接收队列与跨进程唤醒
+
+- **覆盖**：B3 G5；B2 E-06–E-08、T-03。
+- **目标**：VVAR 中每进程 `ReceiveQueue`（容量默认 16，满时插入失败）；`Task::set_wake_data(u64)`；新的跨进程唤醒接口；`wake`/`wake_task` 限制为同进程/内核任务；`push_task_into_process` 删除或限制。
+- **不涉及**：`uschedule` 搬运（C8）；K/handler（C6/C7）。
+- **接口影响**：
+  - 新增跨进程唤醒 API；理由：发送方不能直接推目标就绪队列；
+  - `wake`/`wake_task` 签名不变、语义收窄；理由：兼容同进程/内核调用；
+  - `VvarData` 增加接收队列；理由：跨进程数据/优先级传递。
+- **代码锚点**：`src/block_and_wake/block_queue.rs`、`src/current.rs`、`src/api.rs`、`src/interface.rs`。
+- **文档更新**：`design/cross-process-wake.md`、B2、OS 契约的接收队列节。
+- **验证**：合成生产者/消费者；同进程回归；跨进程一对一/批处理；满队列失败；“无在线任务”场景留到 C8 联调。
+- **完成标准**：接收队列布局/容量/失败语义明确；旧 `wake_task` 边界有说明；无目标 TCB 直接写。
+- **回滚/降级**：保留旧同进程 `wake`；跨进程新接口可单独关闭，不回退到直接 `push_task`。
+
+## C6：影子任务 K 与 trap 入口
+
+- **覆盖**：B3 G6；B2 R-05、T-04/T-05。
+- **目标**：per-CPU K；`current_shadow_task()` 只读接口；用户态发生的内核态 trap 保存到 K；`run_shadow_task`；K 的地址空间切换；`IN_KERNEL` 先读更新前值再分支、分支后置 true；K 跨核完成由时钟中断唤醒（Q-066）。
+- **不涉及**：startup handler/子服务任务（C7）；`kschedule`/`uschedule` 主体（C8）。
+- **接口影响**：
+  - 新增 `current_shadow_task() -> *mut ()`；理由：OS trap 入口需要取得 K，不能走 VVAR；
+  - `trap_entry` 读取更新前 `IN_KERNEL`；理由：区分用户态发生的内核态 trap 与内核态 trap；
+  - K 的 pid 使用被中断用户任务 U 的 pid；K 必须是内核任务。
+- **代码锚点**：`src/main_loop.rs`、`src/current.rs`、`src/arch/riscv.rs`。
+- **文档更新**：`design/kernel-shadow-task.md`、`design/trap.md`、B1 P-01A、OS 契约的 K 节。
+- **验证**：用户 trap 场景走查；OS trap 入口保存到 K；K 恢复；跨核完成不主动 IPI；`IN_KERNEL` 顺序。
+- **完成标准**：K per-CPU 唯一；用户态发生的内核态 trap 不保存到 U；K Ready 恢复路径明确；接口非空。
+- **回滚/降级**：回退 K 路径；保留旧 trap 入口作为临时降级，不能混用 `is_shadow`。
+
+## C7：startup handler 与子服务任务
+
+- **覆盖**：B3 G7；B2 E-04/E-05、R-02/R-03/R-06。
+- **目标**：每 CPU 启动时创建一个 startup handler；handler 循环取 `TrapItem`、不阻塞；耗时/阻塞/跨 vspace 由 `TrapInfo::handle` 创建只处理一条 TrapInfo 的子服务任务；子服务任务不访问 `TrapWaitQueue`、可阻塞/切 vspace；队列满 panic。
+- **不涉及**：K 创建（C6）；调度循环（C8）。
+- **接口影响**：`new_handler` 只在启动阶段调用；`handle` 不阻塞；`TrapItem` 含 `is_shadow`；理由：固定 handler 数量，避免动态创建/队列卡住。
+- **代码锚点**：`src/schedule/trap_wait_queue.rs`、`src/interface.rs`、`src/main_loop.rs`。
+- **文档更新**：`design/trap.md`、B2、OS 契约的 TrapInfo 节。
+- **验证**：handler 队列空/非空；简单 trap 内联；阻塞/跨 vspace 子服务任务；handler 数量 = CPU 数。
+- **完成标准**：无运行期 `new_handler`；handler 不阻塞；子服务任务生命周期明确。
+- **回滚/降级**：回退 handler 重写；旧动态 handler 仅作临时降级，不能与 K `is_shadow` 混用。
+
+## C8：`kschedule`/`uschedule`、优先级与 `Context`
+
+- **覆盖**：B3 G8；B2 C-01–C-03、P-01–P-04。
+- **目标**：`kschedule`/`uschedule` 重构；任务只从就绪队列取；从 `kschedule` 进入也走 `uschedule` 第 1 步搬运（Q-067）；`into_user` 进入 `uschedule`；删除 `into_user_context`/`utok_schedule`/`krun_utask`；优先级合并；`Context`/汇编同步改。
+- **不涉及**：idle 登记（C9）；初始化收尾（C10）。
+- **接口影响**：
+  - `into_user` 语义改为进入 `uschedule`，签名不变；理由：内核不替用户调度器选任务；
+  - 删除 `into_user_context`；理由：K 恢复改用 `restore_trap_context`；
+  - 宏/汇编入口随 `Context` 删除同步更新。
+- **代码锚点**：`src/main_loop.rs`、`src/arch/riscv.rs`、`src/interface.rs`、`src/schedule/`。
+- **文档更新**：`design/scheduling-loop`、B1 P-05、B2、OS 契约的 Context 节。
+- **验证**：单核/多核调度；K 恢复；用户/内核切换；优先级合并；`kschedule` 进入时的接收队列搬运。
+- **完成标准**：无 `into_user_context`/`utok_schedule`/`krun_utask`；`kschedule`/`uschedule` 路径唯一；优先级合并不 per-CPU；OS S5 可对齐。
+- **回滚/降级**：本切片不拆；回退整组，避免中间态。
+
+## C9：idle 登记与选择
+
+- **覆盖**：B3 G9；B2 N-01/N-06。
+- **目标**：删除 `SCHEDULER_WAIT_CONTEXT`；新增 `register_idle_task(cpu_id, task) -> bool`；OS 创建 per-CPU pid=0 内核 idle；调度器保存并管理选择；就绪/接收队列都空时选 idle；`trap_entry` 对 K/idle 的 Ready 跳过就绪队列；只在内核设置。
+- **不涉及**：用户 idle；进程生命周期（C10）。
+- **接口影响**：新增 `register_idle_task`；理由：OS 创建、调度器选择；idle 不进队列/不贡献优先级。
+- **代码锚点**：`src/main_loop.rs`、`src/current.rs`、`src/api.rs`。
+- **文档更新**：`design/concurrency-and-idle.md`、B2 N-01/N-06、OS 契约 idle 节。
+- **验证**：无任务 WFI；时钟唤醒；K Ready 优先；idle 中断上下文保存自身 TCB；无用户 idle。
+- **完成标准**：每 CPU idle 唯一；删除等待上下文后无任务不跑飞；K/idle 不入就绪队列。
+- **回滚/降级**：回退 idle 登记；临时保留等待上下文仅作降级，不能作为最终实现。
+
+## C10：初始化与进程生命周期收尾
+
+- **覆盖**：B3 G10；B2 N-01–N-06、E-06/E-07。
+- **目标**：`kernel_init_main/secondary`、`process_init`、`user_init`、`process_drop` 的初始化/销毁职责收尾：K、handler、栈池、接收队列、idle 登记；`process_drop` 接收队列无残留；API 内部使用 `Irq` guard。
+- **不涉及**：新功能；只做初始化/销毁和文档收尾。
+- **接口影响**：初始化顺序、`process_drop` 约定、`push_task_*` 语义；理由：前置切片的资源必须有创建/销毁路径。
+- **代码锚点**：`src/api.rs`、`src/current.rs`、`src/main_loop.rs`、`src/schedule/`、`src/stack/`。
+- **文档更新**：`reference/interfaces.md`、`reference/module-map.md`、OS 契约、B4 收尾。
+- **验证**：主/次核初始化；重复初始化报错；进程销毁无残留；API 内关中断；全量构建矩阵。
+- **完成标准**：初始化/销毁路径闭合；B4 全场景可走查；无临时降级开关。
+- **回滚/降级**：按子项回退；初始化顺序变更需单独评审。
+
+## C0 评审清单
+
+- [ ] C1–C10 都写清目标、不涉及、接口影响、前置、文档、验证、完成标准、回滚；
+- [ ] 所有前置只指向更小切片；没有循环依赖；
+- [ ] 每个外部接口变化都能在 B2 找到对应项；
+- [ ] C8 不拆分；C6/C7 不先于 C2/C3；C8 不先于 C5/C6/C7；
+- [ ] 每个切片都有 OS 同步点或明确“无 OS 同步”；
+- [ ] 没有把 OS 仓代码写进切片；
+- [ ] C0 产出经评审后，才把 [0003 计划](README.md) 置为 `active`。
+
+## 相关文档
+
+- [0003 计划](README.md)
+- [B3 改动清单](../../analysis/scheduler-refactor/b3-change-inventory.md)
+- [B4 验证方案](../../analysis/scheduler-refactor/b4-validation.md)
+- [OS 契约](../../analysis/scheduler-refactor/os-contract.md)
+- [async-os 适配计划](../../../../async-os/docs/plans/0001-scheduler-adaptation/README.md)

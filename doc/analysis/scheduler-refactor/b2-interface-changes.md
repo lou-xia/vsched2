@@ -56,15 +56,15 @@ applies_to:
 | R-03 | `new_handler(scheduler)`：创建 trap 处理任务；池空时也会调用 | 只在启动阶段为每个 CPU 创建一个 handler；handler 循环从 `TrapWaitQueue` 取 TrapInfo，处理 TrapInfo 时不阻塞；之后不再创建 handler | Q-061：固定 handler 数量，去掉动态创建路径 | OS 的 `new_handler` 实现；初始化调用点 | 语义；Q-061 已关闭 |
 | R-04 | `dealloc()`：每个 `from_task` 创建的实例调用一次 | 不变 | 生命周期由调度模块管理 | `TrapInfo` 实现 | 语义 |
 | R-05 | 没有供 OS trap 入口取得 K 的接口 | 新增只读 API（暂定 `current_shadow_task() -> *mut ()`），返回当前 CPU 的 K；不放入 VVAR，不对用户态开放 | Q-058：OS 必须在调用 `trap_entry` 前把上下文保存到 K | OS trap 入口 | 新增 |
-| R-06 | 没有“一条 TrapInfo 一个任务”的创建说明 | 耗时、阻塞、跨 vspace 三种情况由 `TrapInfo::handle` 创建一次性任务；该任务只处理这一条 TrapInfo，不访问 `TrapWaitQueue`，可以阻塞/切换 vspace，不属于 handler 池 | 与启动 handler 区分；handler 不阻塞，一次性任务没有 handler 限制 | OS 的 `TrapInfo::handle` 实现 | 语义；Q-061 补充 |
+| R-06 | 没有“一条 TrapInfo 一个任务”的创建说明 | 耗时、阻塞、跨 vspace 三种情况由 `TrapInfo::handle` 创建子服务任务；该任务只处理这一条 TrapInfo，不访问 `TrapWaitQueue`，可以阻塞/切换 vspace，不属于 handler 池 | 与启动 handler 区分；handler 不阻塞，子服务任务没有 handler 限制 | OS 的 `TrapInfo::handle` 实现 | 语义；Q-061 补充 |
 
 **说明**：启动时由 `new_handler` 创建的 handler 与后续新建的任务不是同一类型：
 
 - handler：每 CPU 一个，启动时创建，循环从 `TrapWaitQueue` 取 TrapInfo；不阻塞；之后不再创建。
-- 一次性任务：handler 在“耗时、可能阻塞、目标 vspace 不同”三种情况下通过 `TrapInfo::handle` 创建；只负责一条 TrapInfo，不直接访问 `TrapWaitQueue`，没有 handler 的“不阻塞/不切 vspace”限制。跨 vspace trap 由这类一次性任务在目标 vspace 处理。
-- 因此 `TrapInfo::new_handler` 只用于创建启动 handler，不用于创建一次性任务。
+- 子服务任务：handler 在“耗时、可能阻塞、目标 vspace 不同”三种情况下通过 `TrapInfo::handle` 创建；只负责一条 TrapInfo，不直接访问 `TrapWaitQueue`，没有 handler 的“不阻塞/不切 vspace”限制。跨 vspace trap 由这类子服务任务在目标 vspace 处理。
+- 因此 `TrapInfo::new_handler` 只用于创建启动 handler，不用于创建子服务任务。
 
-**说明**：R-03/R-06 已区分两种角色：`new_handler` 只创建启动 handler；耗时/阻塞/跨 vspace 由 `TrapInfo::handle` 创建一次性任务。这样“handler 只创建一次”和“跨 vspace 新建任务”不再冲突。
+**说明**：R-03/R-06 已区分两种角色：`new_handler` 只创建启动 handler；耗时/阻塞/跨 vspace 由 `TrapInfo::handle` 创建子服务任务。这样“handler 只创建一次”和“跨 vspace 新建子服务任务”不再冲突。
 
 ## 4. `Irq` 接口
 
@@ -134,7 +134,7 @@ applies_to:
 | Q-059 | `trap_entry` 不再统一进入 `push_prev_task`；中断任务入队后直接放入就绪队列，参数 2 直接进入 `kschedule` | [scheduling-loop/design.md](../../design/scheduling-loop/design.md)、commit `841d97a` |
 | Q-062 | 本次调度模块不规定发送方如何取得优先级；由进程自行约定（例如作为消息的一部分） | [cross-process-wake.md](../../design/cross-process-wake.md#优先级更新协议) |
 | Q-060 | `Task::set_wake_data(u64)`，不提供 getter，任务从 TCB 读取；单次原子写 | [cross-process-wake.md](../../design/cross-process-wake.md)、[communication.md](../../design/communication.md) |
-| Q-061 | `new_handler` 只创建启动 handler（每 CPU 一个、循环取 TrapInfo、不阻塞）；耗时/阻塞/跨 vspace 由 `TrapInfo::handle` 创建一次性任务，不属于 handler 池、不访问队列 | [trap.md](../../design/trap.md)、[scheduling-loop/design.md](../../design/scheduling-loop/design.md) |
+| Q-061 | `new_handler` 只创建启动 handler（每 CPU 一个、循环取 TrapInfo、不阻塞）；耗时/阻塞/跨 vspace 由 `TrapInfo::handle` 创建子服务任务，不属于 handler 池、不访问队列 | [trap.md](../../design/trap.md)、[scheduling-loop/design.md](../../design/scheduling-loop/design.md) |
 | Q-063 | idle 任务不由调度器管理，由 OS 自行实现 | [scheduling-loop/design.md](../../design/scheduling-loop/design.md)、[kernel-shadow-task.md](../../design/kernel-shadow-task.md) |
 | Q-065 | 每进程无锁队列 + 优先级字段；独立 `RECEIVE_QUEUES` 数组按 pid 索引；容量默认 16；满时返回失败；VVAR 安全边界是 API 约定 | [cross-process-wake.md](../../design/cross-process-wake.md#接收队列布局q-065) |
 | Q-064 | `into_user` 签名不变、进入 `uschedule` 第 1 步；`restore_context` 拆为 `restore_thread_context`/`restore_trap_context`，新增 `context_type`（`Thread`/`Coroutine`/`Trap`）；删除 `into_user_context`；K 在 `kschedule` 切换地址空间后用 `restore_trap_context` | [Q-064 分析](q-064-context-restore.md)、[scheduling-loop/design.md](../../design/scheduling-loop/design.md) |

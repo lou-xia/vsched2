@@ -33,7 +33,7 @@ applies_to:
 | G4 | 用户栈池 per-CPU 同步；删除 `set_current_stack` 的跨 CPU 检查；保留调度模块对用户态 `StackHandler` 的访问 | [current.rs:126](../../../src/current.rs#L126)、[stack/handler.rs:92](../../../src/stack/handler.rs#L92)、[api.rs:414](../../../src/api.rs#L414) | G0 | 与 G1 可并行 | 可编译；线程/协程/多核栈切换可走查 | S-01/S-03（结构，非 OS 签名） |
 | G5 | 接收队列：VVAR 布局、`ReceiveQueue`、新的跨进程唤醒接口、`Task::set_wake_data`；`wake`/`wake_task` 语义限制为同进程/内核任务 | [block_queue.rs:288](../../../src/block_and_wake/block_queue.rs#L288)、[current.rs:24](../../../src/current.rs#L24)、[cross-process-wake.md](../../design/cross-process-wake.md) | G2、G3 | 与 G6 可并行 | 需要合成生产者/消费者场景；仓库内无自动测试 | T-03、E-07/E-08 |
 | G6 | 影子任务 K：per-CPU K、`current_shadow_task()`、用户态发生的内核态 trap 入口、`run_shadow_task`、K 的地址空间切换 | [main_loop.rs:54](../../../src/main_loop.rs#L54)、[main_loop.rs:368](../../../src/main_loop.rs#L368)、[kernel-shadow-task.md](../../design/kernel-shadow-task.md) | G1、G2、G3 | 与 G5 可并行 | 用户 trap 场景可走查；OS trap 入口通过 `current_shadow_task()` 保存到 K | R-01/R-05、C-01 |
-| G7 | trap 队列/handler 重写：启动 handler 循环取 TrapInfo；耗时/阻塞/跨 vspace 三种情况创建一次性任务；一次性任务不访问队列、无 handler 限制 | [trap_wait_queue.rs:39](../../../src/schedule/trap_wait_queue.rs#L39)、[trap_wait_queue.rs:114](../../../src/schedule/trap_wait_queue.rs#L114)、[trap.md](../../design/trap.md) | G3、G6 | 与 G5 的 OS 侧可并行 | handler 队列空/非空、一次性任务、跨 vspace 可走查 | R-03/R-06、E-04/E-05 |
+| G7 | trap 队列/handler 重写：启动 handler 循环取 TrapInfo；耗时/阻塞/跨 vspace 三种情况创建子服务任务；子服务任务不访问队列、无 handler 限制 | [trap_wait_queue.rs:39](../../../src/schedule/trap_wait_queue.rs#L39)、[trap_wait_queue.rs:114](../../../src/schedule/trap_wait_queue.rs#L114)、[trap.md](../../design/trap.md) | G3、G6 | 与 G5 的 OS 侧可并行 | handler 队列空/非空、子服务任务、跨 vspace 可走查 | R-03/R-06、E-04/E-05 |
 | G8 | `kschedule`/`uschedule` 重构 + 优先级合并 + `Context`/汇编：任务只从就绪队列取；接收队列搬运；`into_user` 进入 `uschedule`；删除 `into_user_context`/`utok_schedule`/`krun_utask` | [main_loop.rs:391](../../../src/main_loop.rs#L391)、[main_loop.rs:555](../../../src/main_loop.rs#L555)、[main_loop.rs:623](../../../src/main_loop.rs#L623)、[arch/riscv.rs:294](../../../src/arch/riscv.rs#L294) | G2、G3、G4、G5、G6、G7 | 与 G9/G10 不可并行（它们依赖 G8） | 单核/多核调度、K 恢复、用户/内核切换可走查 | C-01/C-02/C-03、P-01–P-04 |
 | G9 | 删除 `SCHEDULER_WAIT_CONTEXT`；idle 由 OS 实现，调度器不管理 | [main_loop.rs:438](../../../src/main_loop.rs#L438)、[current.rs:31](../../../src/current.rs#L31)、[api.rs:50](../../../src/api.rs#L50) | G8 | 与 G10 可并行 | 无任务/WFI/时钟中断唤醒可走查（OS 侧 idle） | N-01 |
 | G10 | 初始化/进程生命周期：K、handler、栈池、接收队列、`process_drop` 约定 | [api.rs:41](../../../src/api.rs#L41)、[api.rs:153](../../../src/api.rs#L153)、[api.rs:185](../../../src/api.rs#L185) | G1–G9 | 最后 | 初始化顺序/重复初始化/销毁可走查 | N-01–N-05 |
@@ -60,7 +60,7 @@ G0 设计已收束
 | 1 | G1、G4 | G1 改 IRQ，G4 改栈锁；G4 的 IRQ 替换可放到 G1 后。 |
 | 2 | G2、G3 | G2 改接口，G3 删事件源；都依赖 G1，互不依赖。 |
 | 3 | G5、G6 | 接收队列与影子任务都依赖 G2/G3；改通信/唤醒 vs trap/调度入口，冲突面小。 |
-| 4 | G7 | 依赖 G3/G6；启动 handler 与一次性任务的重写。 |
+| 4 | G7 | 依赖 G3/G6；启动 handler 与子服务任务的重写。 |
 | 5 | G8 | 汇合 G2/G3/G4/G5/G6/G7；调度循环与 `Context`/汇编一起改，避免“kschedule 已进 into_user、into_user 还没进 uschedule”的中间态。 |
 | 6 | G9、G10 | G9 依赖 G8；G10 收尾；二者可并行但都要在 G8 之后。 |
 
@@ -74,7 +74,7 @@ G0 设计已收束
 | G4 | 能 | 能（栈池/多核切换） | 完整验证需要 G1 的 IRQ 替换 |
 | G5 | 能 | 需要合成生产者/消费者 | 仓库内无自动测试；依赖 G2 的唤醒数据接口 |
 | G6 | 能 | 能（用户 trap 场景） | 需要 OS trap 入口通过 `current_shadow_task()` 取得 K |
-| G7 | 能 | 能（handler/一次性任务/跨 vspace） | 依赖 G6 的 `is_shadow` 与 K 路径 |
+| G7 | 能 | 能（handler/子服务任务/跨 vspace） | 依赖 G6 的 `is_shadow` 与 K 路径 |
 | G8 | 能 | 能（单核/多核调度、K 恢复、用户/内核切换） | 依赖 G2/G3/G4/G5/G6/G7；与 `Context`/汇编一起改 |
 | G9 | 能 | 能（空闲/WFI/timer 唤醒） | 依赖 G8；idle 由 OS 提供 |
 | G10 | 能 | 能（初始化/销毁场景） | 依赖全部前置 |

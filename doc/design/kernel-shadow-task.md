@@ -54,7 +54,7 @@ U 被中断 → K 保存上下文 → trap_handler → 直接恢复 K → U 继�
 - K 存放在**内核的私有数据**中，不使用 VVAR 等跨特权级共享数据。
 - K 的 TCB 在**多轮 trap 中复用**；逻辑生命周期结束后，槽位保留给下一次中断使用。
 - K 采用 **per-CPU 形式**：每个核心一份 K 槽，K 不进入就绪队列。
-  - 目标 K 槽通过 `trap_handler` 传给具体处理任务，任务持有 K 指针，不依赖完成时的 `cpu_id()` 猜测。
+  - 目标 K 槽通过 `trap_handler` 传给子服务任务，任务持有 K 指针，不依赖完成时的 `cpu_id()` 猜测。
   - 跨 CPU 完成/唤醒由时钟中断唤醒。
   - handler 在创建时确定其处理队列的 cpuid；运行中即使迁移到其它 CPU，这个队列归属保持固定。
 - OS 实现的 trap 入口在保存上下文前，通过**新增的只读接口** `current_shadow_task() -> *mut ()`（名称在实现时确定）取得当前 CPU 的 K 指针，再把 trap 上下文保存到 K；该接口只返回内核私有数据中的指针，不把 K 放入 VVAR，也不对用户态开放（Q-058）。
@@ -77,7 +77,7 @@ K 的 `TaskState` 同时表示 trap 处理状态和 K 的生命周期：
 
 #### 内核调度方式（per-CPU K 方案）
 
-`trap_handler` 不允许阻塞；所有阻塞式操作都新建任务完成。因此 handler 返回调度循环时，trap 不一定已经处理完成。
+`trap_handler` 不允许阻塞；所有阻塞式操作都交给子服务任务完成。因此 handler 返回调度循环时，trap 不一定已经处理完成。
 
 内核调度循环选择任务时：
 
@@ -93,7 +93,7 @@ K 的 `TaskState` 同时表示 trap 处理状态和 K 的生命周期：
 2. 内核通过 `current_shadow_task()` 从 per-CPU 内核私有数据取得对应的内核影子任务 K，在 K 的 TCB 中保存 U 的中断上下文，而不是在 U 的 TCB 中保存。
 3. 调度循环的 `trap_entry` 中 ，K 的 pid/地址空间设为 U 所在进程，K 状态设为 `Blocked`。
 4. 以 K 为 `CURRENT_TASK` 进入内核调度器，可能选择 `trap_handler`，也可能选择优先级更高的内核任务。
-5. `trap_handler` 处理 trap；handler 不允许阻塞，阻塞式操作新建任务。
+5. `trap_handler` 处理 trap；handler 不允许阻塞，阻塞式操作新建子服务任务。
 6. handler 完成后把 K 置为 `Ready`。
 7. 内核调度循环优先直接恢复 K（Q-049）：在`run_shadow_task`中，`CURRENT_TASK = U`，K 变为 `Running`（无 K），调用 `K.restore_trap_context()` 恢复 U 的上下文；地址空间已在 `kschedule` 的 K `Ready` 分支切换。
 8. U 继续运行。

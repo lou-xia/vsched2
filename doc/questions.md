@@ -58,7 +58,6 @@
 
 | ID | 优先级 | 问题 | 类型 | 影响 | 现状/倾向 | 阻塞谁 | 详见 | 状态 |
 |---|---|---|---|---|---|---|---|---|
-| Q-068 | P2 | 多核唤醒/IPI 与 idle 休眠握手采用什么具体策略？ | 实现 | 多核/唤醒 | 与已关闭 Q-017 冲突：Q-017 决定不主动 IPI、用时钟中断唤醒；协作者文档仍使用 IPI。目标通知路由、合并及登记/复查/停等协议未定 | 多核 | [idle·休眠与唤醒](design/concurrency-and-idle.md#idlecpu-没有工作时做什么)、[scheduler.rs:373](../src/schedule/scheduler.rs#L373) | open |
 
 
 ## Closed
@@ -105,11 +104,11 @@
 | Q-055 | P1 | vDSO 共享代码如何选择用户态/内核态的 IRQ 实现？ | 接口 | IRQ/特权级/共享代码 | 新增 `Irq` interface；中断状态直接使用 `usize`；用户态实现为 no-op，内核态使用架构实现；vtable 选择沿用现有“特权级 + 地址空间”机制，不需要新增选择逻辑 | 阶段 A1/接口 | [interface.rs:72](../src/interface.rs#L72)、[IRQ 接口设计](design/irq-interface.md)、[共享调度器模块代码实现设计](<draft/新版设计/共享调度器模块代码实现设计.md>)、[Q-050](questions.md) | decided |
 | Q-056 | P1 | TrapInfo 引用的任务在 trap 处理完成前如何保证生命周期？ | 设计 | trap/生命周期 | TrapInfo 中的任务在该 trap 处理完成前必须有效；其所属进程表项也不能在仍有引用时清理（或由任务持有进程生命周期引用） | A4/trap | [调度循环设计](design/scheduling-loop/design.md)、[Q-024](questions.md) | decided |
 | Q-060 | P1 | 接收方通过 `Task` 接口把 `u64` 唤醒数据写入 TCB 的方法名/签名/读写语义/原子性是什么？是否需要 getter？ | 接口 | `Task`/OS 适配/接收队列 | 只需 `Task::set_wake_data(u64)`，不提供 getter；任务从自身 TCB 读取；写入必须是单次原子 `u64` 写 | — | [设计·跨进程唤醒](design/cross-process-wake.md)、[设计·通信](design/communication.md) | decided |
-| Q-061 | P1 | 跨 vspace trap 的新建任务是否由 `TrapInfo::new_handler` 创建？它是否属于“每 CPU 预创建 handler”池？如何避免重复创建和生命周期错误？ | 接口 | `TrapInfo`/初始化/handler 生命周期 | `new_handler` 只创建启动 handler：每 CPU 一个，循环从 `TrapWaitQueue` 取 TrapInfo，不阻塞；耗时/阻塞/跨 vspace 时由 `TrapInfo::handle` 创建一次性任务，一次性任务不属于 handler 池、不访问队列、可阻塞/切 vspace | — | [设计·trap](design/trap.md)、[设计·调度循环](design/scheduling-loop/design.md) | decided |
+| Q-061 | P1 | 跨 vspace trap 的子服务任务是否由 `TrapInfo::new_handler` 创建？它是否属于“每 CPU 预创建 handler”池？如何避免重复创建和生命周期错误？ | 接口 | `TrapInfo`/初始化/handler 生命周期 | `new_handler` 只创建启动 handler：每 CPU 一个，循环从 `TrapWaitQueue` 取 TrapInfo，不阻塞；耗时/阻塞/跨 vspace 时由 `TrapInfo::handle` 创建子服务任务，子服务任务不属于 handler 池、不访问队列、可阻塞/切 vspace | — | [设计·trap](design/trap.md)、[设计·调度循环](design/scheduling-loop/design.md) | decided |
 | Q-063 | P1 | 删除 `SCHEDULER_WAIT_CONTEXT` 后，idle 任务如何创建、优先级/栈如何设置、空闲时如何被 trap/时钟中断唤醒？ | 设计 | 空闲等待/初始化/栈 | idle 任务不由调度器管理，由 OS 自行实现；调度模块只删除等待上下文相关路径 | — | [设计·调度循环](design/scheduling-loop/design.md)、[设计·内核影子任务](design/kernel-shadow-task.md) | decided |
 | Q-064 | P1 | `Context::into_user` 是否确认签名不变、语义改为进入 `uschedule` 第 1 步？K 恢复使用 `Task::restore_context` 还是 `Context::into_user_context`？ | 接口 | `Context`/OS 汇编入口 | `into_user` 签名不变、进入 `uschedule` 第 1 步；`restore_context` 拆为 `restore_thread_context`/`restore_trap_context`，新增 `context_type`（`Thread`/`Coroutine`/`Trap`）取代 `is_coroutine`；删除 `into_user_context`；K 在 `kschedule` 切换地址空间后用 `restore_trap_context` | — | [Q-064 分析](analysis/scheduler-refactor/q-064-context-restore.md)、[B2·C-01/C-02](analysis/scheduler-refactor/b2-interface-changes.md) | decided |
 | Q-065 | P1 | 接收队列在 VVAR 中的布局、容量、按 pid 索引方式是什么？安全边界如何落实？ | 设计 | VVAR/接收队列/初始化 | 每进程一条无锁队列 + 一个优先级字段；建议独立 `RECEIVE_QUEUES` 数组按 pid 索引，不塞入 `ProcessInfo`；容量默认 16；满时插入接口返回失败；VVAR 全局可写，安全边界是 API 约定而非硬件隔离 | — | [设计·跨进程唤醒·接收队列布局](design/cross-process-wake.md#接收队列布局q-065) | decided |
-| Q-066 | P1 | K 完成发布与入口处置、直接恢复如何交接，并避免等待依赖阻止唯一完成路径？ | 设计 | K/跨核/进展 | K_i 完成：先写结果、状态置 Ready，不进入普通就绪队列；直接恢复；提前完成和入口处置按设计；等待依赖只在所有核均有 K 未完成时出现；跨核通知机制见 Q-068 | — | [跨核同步](design/concurrency-and-idle.md#两个-cpu-同时操作任务时)、[等待依赖](design/concurrency-and-idle.md#避免循环等待) | decided |
+| Q-066 | P1 | K 完成发布与入口处置、直接恢复如何交接，并避免等待依赖阻止唯一完成路径？ | 设计 | K/跨核/进展 | K_i 完成：先写结果、状态置 Ready，不进入普通就绪队列；直接恢复；跨核不主动通知，目标核心由时钟中断唤醒后检查；等待依赖只在所有核均有 K 未完成时出现 | — | [跨核同步](design/concurrency-and-idle.md#两个-cpu-同时操作任务时)、[等待依赖](design/concurrency-and-idle.md#避免循环等待) | decided |
 | Q-067 | P1 | 接收队列参与进程选择后，如何保证搬运、提前唤醒、摘要重置及空队列重查衔接完整？ | 设计 | 接收队列/CPU 进展 | `uschedule` 从第 1 步逐项搬运接收队列任务；从 `kschedule` 进入也走第 1 步，不再跳过搬运；按任务状态设置 Ready/Yield，再重置接收队列优先级 | — | [idle·空闲判断](design/concurrency-and-idle.md#什么时候可以空闲)、[通信·一对一](design/communication.md#接收方无批处理要求一对一) | decided |
 | Q-002 | P2 | “事件源”接口是否改名？改成什么？ | 接口 | 接口/OS 适配 | 事件源已删除；旧问题关闭 | — | [0003 计划](plans/0003-scheduler-refactor/README.md) | dropped |
 | Q-004 | P2 | 删除 `TrapInfo::new_handler` / `IdleHandler` 后，trap 处理任务和 `SCHEDULER_WAIT_CONTEXT` 如何创建？ | 接口 | trap/初始化 | 不删除；保留 `new_handler` / `IdleHandler` | — | [0003 计划](plans/0003-scheduler-refactor/README.md) | decided |
@@ -128,7 +127,8 @@
 | Q-053 | P2 | 此次重构是否完全实现调度器无锁化？ | 设计 | 无锁化/修改面 | 在 Q-049/Q-050/Q-051/Q-052 当前选型下，暂不实现而不出现问题 | — | [分析·锁](analysis/reentrancy/locks.md)、[分析·同核](analysis/reentrancy/same-core-sync.md) | decided |
 | Q-054 | P2 | 此次重构是否需要修改多步状态更新？ | 设计 | 多步更新/同步 | 在 Q-049/Q-050/Q-051/Q-052 当前选型下，暂不修改而不出现问题 | — | [分析·同核](analysis/reentrancy/same-core-sync.md)、[分析·锁](analysis/reentrancy/locks.md) | decided |
 | Q-057 | P2 | `TrapWaitQueue` 满时如何处理？是丢弃、阻塞还是 panic？ | 设计 | trap/队列容量 | 先 panic | — | [设计·trap](design/trap.md)、[trap_wait_queue.rs:105](../src/schedule/trap_wait_queue.rs#L105) | decided |
-| Q-021 | P3 | 内核态服务任务（`trap_handler`、异常处理等）是否也关闭中断以优化性能？ | 设计 | 中断/性能 | 关中断 | — | [设计·通信](design/communication.md) | decided |
+| Q-068 | P2 | 多核唤醒/IPI 与 idle 休眠握手采用什么具体策略？ | 实现 | 多核/唤醒 | 决定使用时钟中断：不主动 IPI；目标核心即使处于 idle，也会被时钟中断唤醒并检查是否有可运行任务 | — | [idle·休眠与唤醒](design/concurrency-and-idle.md#idlecpu-没有工作时做什么)、[trap](design/trap.md) | decided |
+| Q-021 | P3 | 内核态服务任务（`trap_handler`、异常处理等）是否也关闭中断以优化性能？ | 设计 | 中断/性能 | 服务任务（`trap_handler` 等）关中断；`trap_handler` 创建的子服务任务不属于服务任务，按普通内核任务处理 | — | [设计·通信](design/communication.md)、[术语表](../GLOSSARY.md) | decided |
 | Q-034 | P3 | 事件源是否需要动态创建？生命周期由谁管理？ | 设计 | 事件源生命周期 | 事件源删除；动态创建不再需要 | — | [0003 计划](plans/0003-scheduler-refactor/README.md) | dropped |
 | Q-037 | P3 | 调度器 `sources` 是否需要活跃标志？ | 设计 | 调度查询/性能 | `sources` 删除；活跃标志不再需要 | — | [0003 计划](plans/0003-scheduler-refactor/README.md) | dropped |
 

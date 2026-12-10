@@ -72,7 +72,7 @@ applies_to:
 
 | 修改项 | 草稿计划 | 原因 | 当前实现 | 状态 | 来源 |
 |---|---|---|---|---|---|
-| `TrapInfo::handle` 不收窄 | 保留 handle 的语义：不耗时、不阻塞时直接处理 trap，否则创建任务处理 | 收窄无法表达“内联/新建任务”的处理方式 | `trap_handler` 调用 `trap_info.handle(task)`，handle 直接接收任务 | 已决定（不修改） | [Q-033](../questions.md)、[interface.rs:140](../../src/interface.rs#L140) |
+| `TrapInfo::handle` 不收窄 | 保留 handle 的语义：不耗时、不阻塞时直接处理 trap，否则创建子服务任务处理 | 收窄无法表达“内联/子服务任务”的处理方式 | `trap_handler` 调用 `trap_info.handle(task)`，handle 直接接收任务 | 已决定（不修改） | [Q-033](../questions.md)、[interface.rs:140](../../src/interface.rs#L140) |
 | 删除 `TrapInfo::new_handler` | 不再由 `TrapInfo` 创建独立分发任务 | 分发任务应由事件源/队列管理，不应绑定在 TrapInfo 上 | `new_handler` 仍存在，`api` 和 `trap_wait_queue` 仍在用 | 未实现 | [数据结构修改·trap](<../draft/新版设计/数据结构修改.md#trap-相关>)、[interface.rs:145](../../src/interface.rs#L145) |
 | 调整 `TrapItem`/`TrapQueue`/`TrapWaitQueue` | 缓存 trap，`trap_handler` 不额外操作，处理任务再取出 | TrapInfo 属于事件源；处理任务按需取，避免重复入队 | `TrapWaitQueue::push_trap` 缓存，`trap_handler` 从队列取出 | 部分实现 | [数据结构修改·trap](<../draft/新版设计/数据结构修改.md#trap-相关>)、[trap_wait_queue.rs:89](../../src/schedule/trap_wait_queue.rs#L89) |
 | 删除 `IdleHandler`/`IdleHandlerQueue` | 去掉空闲分发任务管理 | 与新的队列/任务复用机制重复 | 没有 `IdleHandler` 类型，但 `TrapWaitQueue.idle_handlers` 字段和 `get_idle_handler` 仍在 | 部分实现 | [数据结构修改·trap](<../draft/新版设计/数据结构修改.md#trap-相关>)、[trap_wait_queue.rs:39](../../src/schedule/trap_wait_queue.rs#L39) |
@@ -84,7 +84,7 @@ applies_to:
 | 修改项 | 草稿计划 | 原因 | 当前实现 | 状态 | 来源 |
 |---|---|---|---|---|---|
 | 异步系统调用独立 vDSO | 作为相对独立的模块，不放同一个 vDSO，归入 IPC | 它属于 IPC，不是调度核心 | 当前仓库没有该模块 | 未实现 | [代码实现设计·异步系统调用模块](<../draft/新版设计/共享调度器模块代码实现设计.md#异步系统调用模块>) |
-| 内核服务任务也关闭中断 | 考虑 trap_handler、异常处理等内核服务任务关中断，需进一步商讨 | 降低内核服务被中断的开销 | 后续设计未采用；当前按原有中断策略 | 待定 | [设计·中断](<../draft/新版设计/共享调度器模块设计文档.md#中断>) |
+| 内核服务任务也关闭中断 | 服务任务（trap_handler 等）关中断；子服务任务按普通内核任务处理 | 降低内核服务被中断的开销 | Q-021 已关闭：服务任务关中断；子服务任务按普通内核任务处理 | 已关闭 | [设计·中断](<../draft/新版设计/共享调度器模块设计文档.md#中断>) |
 
 ### 可重入（阶段 A5）
 

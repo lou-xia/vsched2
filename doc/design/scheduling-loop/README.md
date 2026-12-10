@@ -18,7 +18,7 @@
 | [全局简化图](<./任务切换模型-全局简化图（0003新版）.drawio>) | 调度循环主干：trap 入口、调度选择、切换、恢复、返回 | 最新目标设计 |
 | [trap入口（硬件入口）](<./任务切换模型-trap入口（0003新版）.drawio>) | 硬件 trap 入口到 `trap_entry` 的入口分支 | 最新目标设计 |
 | [trap_entry](<./任务切换模型-trap_entry（0003新版）.drawio>) | `trap_entry` 的上下文保存、影子任务、trap 入队 | 最新目标设计 |
-| [trap_handler](<./任务切换模型-trap_handler（0003新版）.drawio>) | trap 处理任务：直接处理/新建任务、原任务状态、双队列 | 最新目标设计 |
+| [trap_handler](<./任务切换模型-trap_handler（0003新版）.drawio>) | trap 处理任务：直接处理/新建子服务任务、原任务状态、双队列 | 最新目标设计 |
 | [thread_entry](<./任务切换模型-thread_entry（0003新版）.drawio>) | 线程进入调度器的路径 | 最新目标设计 |
 | [push_prev_task](<./任务切换模型-push_prev_task（0003新版）.drawio>) | 上一任务按状态入就绪/阻塞队列、阻塞队列信号量 | 最新目标设计 |
 | [kschedule](<./任务切换模型-kschedule（0003新版）.drawio>) | 内核调度：进程选择、内核任务选择、切换 | 最新目标设计 |

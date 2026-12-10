@@ -39,10 +39,10 @@ trap 入口
 
 启动 handler（每 CPU 一个，不阻塞）
   ├── 简单 trap：直接处理
-  ├── 耗时/可能阻塞/目标 vspace 不同：创建一次性任务
+  ├── 耗时/可能阻塞/目标 vspace 不同：创建子服务任务
   └── 同一时间只处理一条 TrapInfo；不创建新 handler
 
-一次性任务（不属于 handler 池）
+子服务任务（不属于 handler 池）
   ├── 只处理一条 TrapInfo
   ├── 不访问 TrapWaitQueue
   ├── 可以阻塞、可以切换 vspace
@@ -53,8 +53,8 @@ trap 入口
   - `is_shadow`：用户态发生的内核态 trap 创建/取得 K 时置 `true`，普通内核任务置 `false`。`privilege == 1` 的用户态中断不在本轮范围。用于 handler 的判断逻辑。
 - **K 的取得**：OS 实现的用户态发生的内核态 trap 入口通过 `current_shadow_task()` 取得当前 CPU 的 K 并保存 trap 上下文；K 在内核私有数据中，用户态不可访问（Q-058）。
 - **启动 handler**：每个 CPU 一个，内核初始化时由 `TrapInfo::new_handler` 创建；循环从 `TrapWaitQueue` 取 TrapInfo；不阻塞；数量固定为 `CPU_NUM`，之后不再创建。
-- **一次性任务**：启动 handler 在耗时、可能阻塞或目标 vspace 不同时，通过 `TrapInfo::handle` 创建；只处理一条 TrapInfo，不访问 `TrapWaitQueue`，不属于 handler 池，也没有“handler 不阻塞/不切 vspace”的限制。
-- **任务指针**：`TrapInfo` 关联的任务一定是内核任务（普通内核任务或影子任务 K），因此任务字段可跨地址空间访问；需要访问目标用户内存时，在目标 vspace 的一次性任务中进行。
+- **子服务任务**：启动 handler 在耗时、可能阻塞或目标 vspace 不同时，通过 `TrapInfo::handle` 创建；只处理一条 TrapInfo，不访问 `TrapWaitQueue`，不属于 handler 池，也没有“handler 不阻塞/不切 vspace”的限制。
+- **任务指针**：`TrapInfo` 关联的任务一定是内核任务（普通内核任务或影子任务 K），因此任务字段可跨地址空间访问；需要访问目标用户内存时，在目标 vspace 的子服务任务中进行。
 - **异步系统调用**：当前不实现，因此没有第二条异步队列。
 
 ### vspace 规则
@@ -64,9 +64,9 @@ trap 入口
 - 启动 handler 正在运行时，不允许调度循环修改它的 vspace；
 - 影子任务 K 的 trap 用 K 的 pid 判断目标 vspace：
   - 与 `CURRENT_VSPACE` 相同：启动 handler 直接处理；
-  - 不同：启动 handler 不切换 vspace，创建目标 vspace 的一次性任务处理该 trap；
+  - 不同：启动 handler 不切换 vspace，创建目标 vspace 的子服务任务处理该 trap；
 - 中断和普通内核任务的 trap 可由任意地址空间处理，不需要切换；
-- 一次性任务可以在目标 vspace 运行、阻塞和恢复原任务。
+- 子服务任务可以在目标 vspace 运行、阻塞和恢复原任务。
 
 ## 规则与不变量
 
@@ -80,12 +80,12 @@ trap 入口
 - **I-03 handler 不切换 vspace**：处理路径中不调用 `switch_vspace`。
 - **I-04 `vspace`设置规则**：只有 handler 阻塞时，才把它的 pid 设置为 `CURRENT_VSPACE` 并唤醒；handler 正在运行时不修改其 vspace。
 - **I-05 任意 vspace 处理**：中断，或关联任务不是影子任务时，handler 可在任意 vspace 处理。
-- **I-06 影子任务 K**：用 K 的 pid 与 `CURRENT_VSPACE` 比较；不同则说明该 trap 需要在目标 vspace 处理，由启动 handler 创建一次性任务处理；启动 handler 不切换 vspace，也不新建 handler。
+- **I-06 影子任务 K**：用 K 的 pid 与 `CURRENT_VSPACE` 比较；不同则说明该 trap 需要在目标 vspace 处理，由启动 handler 创建子服务任务处理；启动 handler 不切换 vspace，也不新建 handler。
 
 ### `TrapInfo`与被trap任务
 
 - **I-07 生命周期**：TrapInfo 中的任务在 trap 完成前保持有效；任务所属进程表项在仍有引用时不能被清理（Q-056）。
-- **I-08 同步顺序**：同步 trap 处理完成后才恢复 K；K 的 `Ready` 由启动 handler 或一次性任务设置。
+- **I-08 同步顺序**：同步 trap 处理完成后才恢复 K；K 的 `Ready` 由启动 handler 或子服务任务设置。
 
 ### 队列与清理
 
@@ -93,7 +93,7 @@ trap 入口
 - **I-10 任务清理**：`Task::dealloc` 只在任务按状态机到达 `Exited` 后调用；OS 也按状态机维护时，任务不在其它队列，也不持有调度器锁（Q-032）。
 - **I-11 用户栈**：`Context::into_user` 的接口不变；用户态栈池由调度模块管理，调度模块按 per-CPU 获取栈后传入 `into_user`（Q-035）。
 - **I-12 上下文恢复接口**：`Task::context_type()` 返回 `Thread`/`Coroutine`/`Trap`；K 和内核任务被 trap（`Trap`）使用 `Task::restore_trap_context()`（执行 `sret`，特权级由保存的上下文决定）；`Thread` 使用 `restore_thread_context()`；`Context::into_user_context` 删除（Q-064）。
-- **I-13 一次性任务**：一次性任务只处理一条 TrapInfo，不访问 `TrapWaitQueue`，不属于启动 handler 池，不受 handler 不阻塞/不切 vspace 的限制。
+- **I-13 子服务任务**：子服务任务只处理一条 TrapInfo，不访问 `TrapWaitQueue`，不属于启动 handler 池，不受 handler 不阻塞/不切 vspace 的限制。
 
 用户栈池的同步前提：
 
@@ -121,9 +121,9 @@ trap 入口
 | 旧 | 新 | 理由 |
 |---|---|---|
 | 共享 handler 池，池空时 `new_handler` 新建 | 每 CPU 一个启动 handler；`new_handler` 只在初始化调用 | 去掉动态创建路径 |
-| handler 内部 `switch_vspace(pid)` | 启动 handler 不切换；跨 vspace 创建一次性任务 | 简化 handler 性质；一次性任务负责目标 vspace |
+| handler 内部 `switch_vspace(pid)` | 启动 handler 不切换；跨 vspace 创建子服务任务 | 简化 handler 性质；子服务任务负责目标 vspace |
 | `TrapItem` 只有 `(TrapInfo, Task)` | 增加 `is_shadow` | 区分 K 与普通内核任务 |
-| 只有 handler | 启动 handler + 一次性任务两种角色 | 处理耗时/阻塞/跨 vspace 的 trap，不让 handler 阻塞 |
+| 只有 handler | 启动 handler + 子服务任务两种角色 | 处理耗时/阻塞/跨 vspace 的 trap，不让 handler 阻塞 |
 | `TrapWaitQueue` 接入事件源 | 取消事件源，trap_handler通过放入就绪队列来唤醒 | D-0003 |
 | 异步系统调用队列 | 当前不实现 | Q-022 暂不实现 |
 
@@ -136,9 +136,9 @@ trap 入口
 
 - 用户 trap：K 入队、handler 唤醒、K `Ready`、`run_shadow_task` 恢复；
 - 内核 trap：不经过 K，使用当前内核任务；
-- handler 运行在其它 CPU/其它 vspace：不修改其 vspace；跨 vspace trap 由一次性任务在目标 vspace 处理；
+- handler 运行在其它 CPU/其它 vspace：不修改其 vspace；跨 vspace trap 由子服务任务在目标 vspace 处理；
 - handler 队列空时阻塞，队列非空时唤醒；
-- 不动态创建启动 handler；耗时/阻塞/跨 vspace 只创建一次性任务；
+- 不动态创建启动 handler；耗时/阻塞/跨 vspace 只创建子服务任务；
 - TrapInfo/任务生命周期覆盖处理；
 - 队列满时 panic；
 - 无自动测试；实现时用场景走查 + 外部测例。

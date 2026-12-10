@@ -202,7 +202,7 @@ applies_to:
 
 ### [`trap_handler`（独立任务，非调度循环）](任务切换模型-trap_handler（0003新版）.png)
 
-**职责**：启动 handler 循环从 `TrapWaitQueue` 取 `TrapInfo`；简单 trap 直接处理；耗时、可能阻塞或目标 vspace 不同时创建一次性任务；完成后把被 trap 任务（可能为 K）置 `Ready`。
+**职责**：启动 handler 循环从 `TrapWaitQueue` 取 `TrapInfo`；简单 trap 直接处理；耗时、可能阻塞或目标 vspace 不同时创建子服务任务；完成后把被 trap 任务（可能为 K）置 `Ready`。
 
 启动 handler 在**内核初始化时由 `TrapInfo::new_handler` 为每个 CPU 创建一个**，数量固定为 `CPU_NUM`；之后不再创建新 handler，也不在 TrapInfo 处理中阻塞（Q-061）。
 
@@ -214,23 +214,23 @@ applies_to:
    2. 取到：继续；
 3. 判断 trap 是否耗时或可能阻塞：
    1. 不耗时/不阻塞：进入第 4 步；
-   2. 耗时/可能阻塞：创建一条一次性任务处理该 TrapInfo，由它负责唤醒原任务；启动 handler 返回第 2 步；
+   2. 耗时/可能阻塞：创建一条子服务任务处理该 TrapInfo，由它负责唤醒原任务；启动 handler 返回第 2 步；
 4. 判断目标 vspace：
    1. 中断，或关联任务**不是影子任务**（可任意 vspace 处理）：直接处理；
    2. 关联任务是影子任务 K：用 K 的 pid 与 `CURRENT_VSPACE` 比较：
       1. 相同：直接处理；
-      2. 不同：创建目标 vspace 的一条一次性任务处理该 TrapInfo，由它负责唤醒原任务；启动 handler 返回第 2 步；
+      2. 不同：创建目标 vspace 的一条子服务任务处理该 TrapInfo，由它负责唤醒原任务；启动 handler 返回第 2 步；
 5. 直接处理：唤醒原任务（K 置 `Ready`；普通内核任务放回就绪队列）；
 6. 返回第 2 步。
 
-**一次性任务**（与启动 handler 不是同一类型）：
+**子服务任务**（与启动 handler 不是同一类型）：
 
 - 由 `TrapInfo::handle` 在耗时、阻塞、跨 vspace 三种情况下创建；
 - 只处理一条 TrapInfo，不直接访问 `TrapWaitQueue`；
 - 可以阻塞、可以切换 vspace，不受启动 handler 的“不阻塞/不切 vspace”限制；
 - 完成后唤醒原任务并释放自己。
 
-启动 handler 数量固定为 `CPU_NUM`；之后新建的只有一次性任务，不新建 handler（Q-061）。
+启动 handler 数量固定为 `CPU_NUM`；之后新建的只有子服务任务，不新建 handler（Q-061）。
 
 有关trap处理的更多内容见[trap.md](../trap.md)。
 

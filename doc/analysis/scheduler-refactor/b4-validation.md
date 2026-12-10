@@ -114,10 +114,10 @@ applies_to:
 | 队列非空 | 入队一个 trap | 唤醒对应 CPU 的 handler；handler 取走并处理 | 走查 |
 | 每 CPU 一个 handler | `CPU_NUM=4` 初始化 | 4 个启动 handler；每个固定队列 cpuid；不新建 | 走查 |
 | handler 不阻塞 | handler 处理普通 trap | 只允许阻塞在“等待 trap 队列”；不在 TrapInfo 处理中阻塞 | 走查 |
-| 一次性任务：耗时 | 耗时 trap | handler 创建一条只处理该 TrapInfo 的任务；该任务不访问 TrapWaitQueue | 走查 + 外部测例 |
-| 一次性任务：阻塞 | 可能阻塞的 trap | 同上；一次性任务可以阻塞，不受 handler 不阻塞限制 | 走查 + 外部测例 |
-| 一次性任务：跨 vspace | K.pid != `CURRENT_VSPACE` | handler 创建目标 vspace 的一次性任务；handler 不切换 vspace | 走查 + 外部测例 |
-| 一次性任务生命周期 | 任务完成 | 只处理一条 TrapInfo；完成后释放/唤醒原任务；不回到 handler 队列 | 走查 |
+| 子服务任务：耗时 | 耗时 trap | handler 创建一条只处理该 TrapInfo 的任务；该任务不访问 TrapWaitQueue | 走查 + 外部测例 |
+| 子服务任务：阻塞 | 可能阻塞的 trap | 同上；子服务任务可以阻塞，不受 handler 不阻塞限制 | 走查 + 外部测例 |
+| 子服务任务：跨 vspace | K.pid != `CURRENT_VSPACE` | handler 创建目标 vspace 的子服务任务；handler 不切换 vspace | 走查 + 外部测例 |
+| 子服务任务生命周期 | 任务完成 | 只处理一条 TrapInfo；完成后释放/唤醒原任务；不回到 handler 队列 | 走查 |
 | 中断/普通内核任务 | `is_shadow=false` | 任意 vspace 处理；不要求切换 | 走查 |
 | TrapInfo 生命周期 | 处理过程中任务/进程表项 | 处理完成前有效；完成后 `dealloc` 一次 | 走查 |
 | 队列满 | 填满 `TRAP_WAIT_QUEUE_SIZE` | panic（Q-057） | 走查 |

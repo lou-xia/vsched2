@@ -30,13 +30,11 @@
 
 | ID | 优先级 | 问题 | 类型 | 影响 | 现状/倾向 | 阻塞谁 | 详见 | 状态 |
 |---|---|---|---|---|---|---|---|---|
-| Q-058 | P1 | K 完成发布与入口处置、直接恢复如何交接，并避免等待依赖阻止唯一完成路径？ | 设计 | K/跨核/进展 | 保留直接恢复；需核对提前完成不入普通队列，以及服务任务依赖用户执行的情景 | 可重入/阶段 A4/A5 | [跨核同步](design/concurrency-and-idle.md#两个-cpu-同时操作任务时)、[等待依赖](design/concurrency-and-idle.md#避免循环等待) | open |
 
 ### 通信与调度衔接
 
 | ID | 优先级 | 问题 | 类型 | 影响 | 现状/倾向 | 阻塞谁 | 详见 | 状态 |
 |---|---|---|---|---|---|---|---|---|
-| Q-057 | P1 | 接收队列参与进程选择后，如何保证搬运、提前唤醒、摘要重置及空队列重查衔接完整？ | 设计 | 接收队列/CPU 进展 | 已修改uschedule流程，从内核进入时不再跳过搬运 | 通信/阶段 A4 | [idle·空闲判断](design/concurrency-and-idle.md#什么时候可以空闲)、[通信·一对一](design/communication.md#接收方无批处理要求一对一) | open |
 
 ### 栈与切换
 
@@ -60,7 +58,7 @@
 
 | ID | 优先级 | 问题 | 类型 | 影响 | 现状/倾向 | 阻塞谁 | 详见 | 状态 |
 |---|---|---|---|---|---|---|---|---|
-| Q-017 | P2 | 多核唤醒/IPI 与 idle 休眠握手采用什么具体策略？ | 实现 | 多核/唤醒 | Q-050 已定远端 K 完成用 IPI；当前代码不主动 IPI，已补每核 idle 候选方案，目标通知路由、合并及登记/复查/停等协议仍未定 | 多核 | [idle·休眠与唤醒](design/concurrency-and-idle.md#idlecpu-没有工作时做什么)、[scheduler.rs:373](../src/schedule/scheduler.rs#L373) | open |
+| Q-068 | P2 | 多核唤醒/IPI 与 idle 休眠握手采用什么具体策略？ | 实现 | 多核/唤醒 | 与已关闭 Q-017 冲突：Q-017 决定不主动 IPI、用时钟中断唤醒；协作者文档仍使用 IPI。目标通知路由、合并及登记/复查/停等协议未定 | 多核 | [idle·休眠与唤醒](design/concurrency-and-idle.md#idlecpu-没有工作时做什么)、[scheduler.rs:373](../src/schedule/scheduler.rs#L373) | open |
 
 
 ## Closed
@@ -111,6 +109,8 @@
 | Q-063 | P1 | 删除 `SCHEDULER_WAIT_CONTEXT` 后，idle 任务如何创建、优先级/栈如何设置、空闲时如何被 trap/时钟中断唤醒？ | 设计 | 空闲等待/初始化/栈 | idle 任务不由调度器管理，由 OS 自行实现；调度模块只删除等待上下文相关路径 | — | [设计·调度循环](design/scheduling-loop/design.md)、[设计·内核影子任务](design/kernel-shadow-task.md) | decided |
 | Q-064 | P1 | `Context::into_user` 是否确认签名不变、语义改为进入 `uschedule` 第 1 步？K 恢复使用 `Task::restore_context` 还是 `Context::into_user_context`？ | 接口 | `Context`/OS 汇编入口 | `into_user` 签名不变、进入 `uschedule` 第 1 步；`restore_context` 拆为 `restore_thread_context`/`restore_trap_context`，新增 `context_type`（`Thread`/`Coroutine`/`Trap`）取代 `is_coroutine`；删除 `into_user_context`；K 在 `kschedule` 切换地址空间后用 `restore_trap_context` | — | [Q-064 分析](analysis/scheduler-refactor/q-064-context-restore.md)、[B2·C-01/C-02](analysis/scheduler-refactor/b2-interface-changes.md) | decided |
 | Q-065 | P1 | 接收队列在 VVAR 中的布局、容量、按 pid 索引方式是什么？安全边界如何落实？ | 设计 | VVAR/接收队列/初始化 | 每进程一条无锁队列 + 一个优先级字段；建议独立 `RECEIVE_QUEUES` 数组按 pid 索引，不塞入 `ProcessInfo`；容量默认 16；满时插入接口返回失败；VVAR 全局可写，安全边界是 API 约定而非硬件隔离 | — | [设计·跨进程唤醒·接收队列布局](design/cross-process-wake.md#接收队列布局q-065) | decided |
+| Q-066 | P1 | K 完成发布与入口处置、直接恢复如何交接，并避免等待依赖阻止唯一完成路径？ | 设计 | K/跨核/进展 | K_i 完成：先写结果、状态置 Ready，不进入普通就绪队列；直接恢复；提前完成和入口处置按设计；等待依赖只在所有核均有 K 未完成时出现；跨核通知机制见 Q-068 | — | [跨核同步](design/concurrency-and-idle.md#两个-cpu-同时操作任务时)、[等待依赖](design/concurrency-and-idle.md#避免循环等待) | decided |
+| Q-067 | P1 | 接收队列参与进程选择后，如何保证搬运、提前唤醒、摘要重置及空队列重查衔接完整？ | 设计 | 接收队列/CPU 进展 | `uschedule` 从第 1 步逐项搬运接收队列任务；从 `kschedule` 进入也走第 1 步，不再跳过搬运；按任务状态设置 Ready/Yield，再重置接收队列优先级 | — | [idle·空闲判断](design/concurrency-and-idle.md#什么时候可以空闲)、[通信·一对一](design/communication.md#接收方无批处理要求一对一) | decided |
 | Q-002 | P2 | “事件源”接口是否改名？改成什么？ | 接口 | 接口/OS 适配 | 事件源已删除；旧问题关闭 | — | [0003 计划](plans/0003-scheduler-refactor/README.md) | dropped |
 | Q-004 | P2 | 删除 `TrapInfo::new_handler` / `IdleHandler` 后，trap 处理任务和 `SCHEDULER_WAIT_CONTEXT` 如何创建？ | 接口 | trap/初始化 | 不删除；保留 `new_handler` / `IdleHandler` | — | [0003 计划](plans/0003-scheduler-refactor/README.md) | decided |
 | Q-017 | P2 | 多核唤醒/IPI 策略：恢复主动 IPI，还是只靠时钟中断？ | 实现 | 多核/唤醒 | 不主动 IPI；休眠核心由时钟中断唤醒 | — | [scheduler.rs:373](../src/schedule/scheduler.rs#L373)、[Q-050](questions.md) | decided |

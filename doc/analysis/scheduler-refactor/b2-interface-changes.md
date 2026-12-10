@@ -10,7 +10,7 @@ applies_to:
 
 # B2：接口变更表
 
-> 本文是 C 阶段实施前的**评审提案**，不是已经批准的决定。Q-058–Q-065 已全部关闭；其余带“待确认”的项在改代码前需要逐项确认。
+> 本文是 C 阶段实施前的**评审提案**，不是已经批准的决定。Q-058–Q-067、Q-069 已全部关闭；Q-066/Q-067 只涉及时序/并发边界，不新增接口。其余带“待确认”的项在改代码前需要逐项确认。
 
 ## 问题与方法
 
@@ -138,6 +138,8 @@ applies_to:
 | Q-061 | `new_handler` 只创建启动 handler（每 CPU 一个、循环取 TrapInfo、不阻塞）；耗时/阻塞/跨 vspace 由 `TrapInfo::handle` 创建子服务任务，不属于 handler 池、不访问队列 | [trap.md](../../design/trap.md)、[scheduling-loop/design.md](../../design/scheduling-loop/design.md) |
 | Q-063 | OS 通过 `register_idle_task(cpu_id, task)` 创建并登记 per-CPU idle；调度器管理选择；idle 不进就绪/阻塞队列、不贡献优先级；无任务时才选 idle | [concurrency-and-idle.md](../../design/concurrency-and-idle.md)、[scheduling-loop/design.md](../../design/scheduling-loop/design.md) |
 | Q-069 | 仅内核设置 idle；每个 CPU 一个内核 idle 任务，用户进程/每进程每 CPU 不设 idle | [concurrency-and-idle.md](../../design/concurrency-and-idle.md) |
+| Q-066 | K 完成先写结果、置 Ready，不进入就绪队列；直接恢复；跨核不主动通知，目标核由时钟中断唤醒 | [concurrency-and-idle.md](../../design/concurrency-and-idle.md) |
+| Q-067 | `uschedule` 从第 1 步搬运接收队列；从 `kschedule` 进入也走第 1 步 | [concurrency-and-idle.md](../../design/concurrency-and-idle.md) |
 | Q-065 | 每进程无锁队列 + 优先级字段；独立 `RECEIVE_QUEUES` 数组按 pid 索引；容量默认 16；满时返回失败；VVAR 安全边界是 API 约定 | [cross-process-wake.md](../../design/cross-process-wake.md#接收队列布局q-065) |
 | Q-064 | `into_user` 签名不变、进入 `uschedule` 第 1 步；`restore_context` 拆为 `restore_thread_context`/`restore_trap_context`，新增 `context_type`（`Thread`/`Coroutine`/`Trap`）；删除 `into_user_context`；K 在 `kschedule` 切换地址空间后用 `restore_trap_context` | [Q-064 分析](q-064-context-restore.md)、[scheduling-loop/design.md](../../design/scheduling-loop/design.md) |
 

@@ -101,7 +101,7 @@ applies_to:
 | 用户任务在调度器内被中断 | U 在 `uschedule` 中保存状态/上下文时 trap | 内核只改 K；用户调度器状态不被覆盖；不重复入队 | 走查 + 外部测例 |
 | handler 未完成 | K `Blocked`，内核调度器选择 | 只选内核任务，不返回用户态 | 走查 |
 | 嵌套/再次 trap | K 恢复前又发生 trap | 同核不出现第二个 K；旧 K 不被覆盖；新 trap 排队 | 走查 |
-| 跨 CPU 完成 | handler 在另一 CPU 完成 | 目标 K 由指针确定；目标 CPU 由时钟中断唤醒 | 走查 |
+| 跨 CPU 完成 + 目标睡眠 | handler 在另一 CPU 完成，目标核处于 idle/WFI | 目标 K 由指针确定；不主动通知；目标核由时钟中断唤醒后检查并恢复 K（Q-066） | 走查 + 外部测例 |
 | K 生命周期 | 多轮 trap | K TCB 复用；每轮从 `Blocked` 开始；不进入就绪队列 | 走查 |
 | K 获取接口 | OS trap 入口调用 `current_shadow_task()` 后保存上下文 | 返回当前 CPU 的 K；用户态不可调用；不经过 VVAR | 走查 |
 | K 恢复接口 | K `Ready` 后由 `kschedule` 切换地址空间，`run_shadow_task` 调 `K.restore_trap_context()` | 地址空间为 K.pid；`CURRENT_TASK=U`；执行 `sret` 返回用户；不调用 `restore_thread_context` | 走查 + 外部测例 |
@@ -132,6 +132,7 @@ applies_to:
 | 当前进程 ≤ 全局 | `kschedule` 比较 | 选内核任务 | 走查 |
 | 当前进程 > 全局 | `kschedule` 比较 | `into_user` 进入 `uschedule` 第 1 步 | 走查 |
 | 任务来源 | 检查 `pop_task` | 只从就绪队列取任务；不再遍历事件源 | 编译 + 走查 |
+| kschedule 进入 uschedule | 从 `kschedule` 进入 `uschedule` | 仍从第 1 步逐项搬运接收队列，再选择任务；不跳过搬运（Q-067） | 走查 + 外部测例 |
 | 优先级合并 | `CPU_NUM=4`，各核更新最高优先级 | 每个进程一个综合值；合并各核心最高优先级；不是 per-CPU 数组 | 走查 |
 | 优先级时机 | `kschedule`/`uschedule` 更新点 | `kschedule` 在进程选择阶段；`uschedule` 在任务选择阶段 | 走查 |
 | trap 入口直接 `kschedule` | 同步 trap 与内核中断各触发一次 | 不再调用 `push_prev_task`；中断任务在就绪队列；无重复入队 | 走查 + 外部测例 |

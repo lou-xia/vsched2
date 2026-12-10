@@ -7,7 +7,7 @@
 - tag：`stage-a-design-closed`
 - commit：`5a8c4f4`
 - 设计来源：`design/scheduling-loop/design.md`、`design/trap.md`、`design/kernel-shadow-task.md`、`design/irq-interface.md`、`design/communication.md`、`design/cross-process-wake.md`
-- 后续更新：Q-058–Q-065 已全部关闭；Q-059 的设计修改在 commit `841d97a`；所有 design 已标 `decided`。
+- 后续更新：Q-058–Q-067、Q-069 已全部关闭；Q-059 的设计修改在 commit `841d97a`；A 阶段 design 已标 `decided`，合入的 `task-model/design.md` 仍为 `draft`。
 
 ## 文档
 
@@ -24,12 +24,12 @@
 1. **主干路径**：`thread_entry` 和 `run_task` 的协程部分与目标最接近；`kschedule`/`uschedule`/`run_shadow_task`/用户 trap 入口/接收队列基本缺失。
 2. **两处冲突不能靠改名解决**：内核替用户调度器选任务、事件源/trap 队列接入；同步 trap 的入队顺序已由 Q-059 解决。
 3. **接口变更 5 组**：`Task`（IRQ state/删除 `Blocking`/唤醒数据）、`Context`（`into_user` 语义/`into_user_context` 保留或删除）、`TrapInfo`（`from_task(K)`/`new_handler`/`current_shadow_task()`）、`Irq`（新增）、初始化/唤醒 API。
-4. **8 个缺口已全部关闭**：Q-058（K 的获取）、Q-059（trap 入口顺序）、Q-060（`set_wake_data`）、Q-061（handler 预创建）、Q-062（发送方优先级来源）、Q-063（idle 由 OS 实现）、Q-064（拆分线程/trap 恢复接口）、Q-065（接收队列布局）。
+4. **B 阶段 8 个缺口已全部关闭**：Q-058（K 的获取）、Q-059（trap 入口顺序）、Q-060（`set_wake_data`）、Q-061（handler/子服务任务）、Q-062（发送方优先级来源）、Q-063（idle 登记/管理）、Q-064（拆分线程/trap 恢复接口）、Q-065（接收队列布局）；合入的 Q-066/Q-067/Q-069 也已关闭。
 5. **设计状态**：所有 `design/` 文档已按用户确认标为 `decided`；`decided` 表示目标已批准，不表示剩余 Q 已关闭。
 
 ## 建议的下一步
 
-Q-058–Q-065 已全部关闭；C 阶段可按 B3 的依赖生成切片，但本轮不开始 C。
+Q-058–Q-067、Q-069 已全部关闭；C 阶段可按 B3 的依赖生成切片，但本轮不开始 C。
 
 ## 相关文档
 

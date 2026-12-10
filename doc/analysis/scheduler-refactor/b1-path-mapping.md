@@ -12,7 +12,7 @@ applies_to:
 
 > 基线：tag `stage-a-design-closed`（commit `5a8c4f4`）。本文把 A 阶段设计中的入口/出口逐条映射到现行代码，只记录差异，不给出实施步骤；接口细节见 [B2](b2-interface-changes.md)，改动分组见 [B3](b3-change-inventory.md)，验证见 [B4](b4-validation.md)。
 >
-> 2026-12-08 更新：Q-058–Q-065 已全部关闭；Q-059 的设计修改在 commit `841d97a`，相关路径已按新设计更新。
+> 2026-12-08 更新：Q-058–Q-067、Q-069 已全部关闭；Q-059 的设计修改在 commit `841d97a`，相关路径已按新设计更新。
 
 ## 问题与方法
 
@@ -89,7 +89,7 @@ applies_to:
 | 目标设计 | 更新内核调度器最高优先级；读 K 状态：`Ready` → 按 K.pid 切换地址空间并更新 `CURRENT_VSPACE` → `run_shadow_task`；`Blocked` → 只选内核任务，没有则选 idle；`Running` → 进程选择后选内核任务或 `into_user`；任务只从就绪队列取，不再遍历事件源；没有可运行任务时选 idle。[scheduling-loop/design.md:126](../../design/scheduling-loop/design.md) |
 | 差异 | `缺失`。K 分支（含 K 的地址空间切换）、`run_shadow_task`、`into_user` 进入用户调度器都不存在；任务来源仍是事件源数组，需改为仅就绪队列；现行 `ktask_schedule` 会代替用户调度器选用户任务，与 I-02 冲突。 |
 | 受影响接口 | `TaskState`、`Context::into_user`、`Scheduler::pop_task`、优先级。 |
-| 关联 Q | Q-064 已关闭。 |
+| 关联 Q | Q-064/Q-066 已关闭。 |
 
 ### P-06 `uschedule`
 
@@ -99,7 +99,7 @@ applies_to:
 | 目标设计 | 先从接收队列迁移任务、写 TCB、置状态/action、入就绪队列；接收队列优先级重置；更新进程/全局优先级；比较后决定 `into_kernel` 或从本进程就绪队列取任务（不再遍历事件源）；本进程取不到任务时 `into_kernel`，由内核选择 idle；`kschedule` 从第 1 步进入。[scheduling-loop/design.md:140](../../design/scheduling-loop/design.md) |
 | 差异 | `缺失`接收队列迁移和优先级协议；任务来源仍是事件源数组，需改为仅就绪队列；`utask_schedule` 只处理“本进程/其它进程”两分支，没有“当前 > 全局则陷入内核”的比较；进入位置也不是设计规定的第 1 步。 |
 | 受影响接口 | 接收队列、`Task` 唤醒数据、优先级、`Context::into_kernel`。 |
-| 关联 Q | Q-060/Q-062/Q-065 已关闭。 |
+| 关联 Q | Q-060/Q-062/Q-065 已关闭；Q-067（从 kschedule 进入也走第 1 步搬运）。 |
 
 ### P-07 `run_task`
 
@@ -249,7 +249,7 @@ applies_to:
 
 - 目标设计的主干路径中，`thread_entry` 和 `run_task` 的协程部分最接近现状；`kschedule`/`uschedule`/`run_shadow_task`/用户 trap 入口/接收队列基本缺失。
 - 仍有两处属于“顺序或所有权冲突”，不能按现状改名实现：内核替用户选任务（O-04）、事件源/trap 队列接入（P-14）。同步 trap 的入队顺序（O-01）已由 Q-059 的 `trap_entry` 修改解决。
-- Q-058–Q-065 已全部关闭；`Task` 恢复接口拆分为 `restore_thread_context`/`restore_trap_context`，新增 `context_type`，删除 `into_user_context`。
+- Q-058–Q-067、Q-069 已全部关闭；`Task` 恢复接口拆分为 `restore_thread_context`/`restore_trap_context`，新增 `context_type`，删除 `into_user_context`；Q-066/Q-067 由 K 完成与接收队列搬运时序覆盖，不新增接口。
 - 所有 `design/` 文档已按用户确认标为 `decided`；`decided` 表示目标已批准，剩余 P1 项在对应 C 切片前关闭。
 
 ## 相关文档

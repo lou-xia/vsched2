@@ -9,6 +9,8 @@ applies_to:
 
 # 调度模块的同步、中断与 idle
 
+idle 的归属选择及理由见 [D-006](../decisions/0006-idle-task-ownership.md)。
+
 本文只补充同步、中断和 idle 的设计，不重复 [调度循环](scheduling-loop/design.md)。K_i 表示 CPU i 的 [影子任务](kernel-shadow-task.md)。同步与中断沿用已有决定；idle 由内核调度器管理，OS 通过接口创建并登记（Q-063/Q-069）。
 
 ## 同步

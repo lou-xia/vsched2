@@ -142,20 +142,25 @@ applies_to:
 | 删除 `utok_schedule`/`krun_utask` | 搜索汇编标签/Rust 函数 | 不存在；`raw_*` 跳转表同步 | 编译 + 走查 |
 | 汇编返回值 | `raw_kschedule`/`raw_uschedule` | 只返回设计规定的跳转目标；无旧 `krun_utask` 分支 | 走查 |
 
-### G9 空闲等待
+### G9 空闲等待与 idle
 
 | 场景 | 步骤 | 期望 | 方式 |
 |---|---|---|---|
-| 无任务 | 调度器无就绪任务 | OS 提供的 idle 任务运行并进入 WFI；调度器不自建等待上下文 | 走查 |
+| idle 登记 | OS 通过 `register_idle_task(cpu_id, task)` 登记 | 每 CPU 一个内核 idle 任务，pid=0，独立内核栈；调度器保存指针 | 走查 |
+| 无任务 | 就绪队列、接收队列都取不到任务 | 内核调度器选 idle；idle 循环 WFI；调度器不自建等待上下文 | 走查 |
+| K Ready 优先 | K Ready 且无就绪任务 | 先恢复 K，不进入 idle | 走查 |
+| 用户调度器空 | `uschedule` 无本进程任务 | `into_kernel`，由 `kschedule` 选 idle；不在用户态运行 idle | 走查 |
+| idle 被中断 | idle 运行中发生内核态中断 | 上下文保存在 idle 自身 TCB（非 K）；状态 Ready 但不放回就绪队列；handler 后重新选 idle | 走查 + 外部测例 |
+| K/idle Ready 不入队 | `trap_entry` 参数 1 且当前为 K/idle | 不放入就绪队列；其它任务照常放入 | 走查 |
 | 时钟中断唤醒 | 空闲时来时钟中断 | idle 任务被唤醒；重新检查调度器 | 走查 + 外部测例 |
-| 删除等待上下文 | 搜索 `SCHEDULER_WAIT_CONTEXT` | 调度器不再使用；初始化不创建；idle 由 OS 实现 | 编译 + 走查 |
+| 删除等待上下文 | 搜索 `SCHEDULER_WAIT_CONTEXT` | 调度器不再使用；初始化不创建；idle 由 OS 创建并登记 | 编译 + 走查 |
 
 ### G10 初始化/生命周期
 
 | 场景 | 步骤 | 期望 | 方式 |
 |---|---|---|---|
-| 主核初始化 | `kernel_init_main` | 创建 K、handler、栈池；不创建等待上下文 | 走查 |
-| 副核初始化 | `kernel_init_secondary` | 每个副核有自己的 K/handler/栈池；不重复初始化调度器 | 走查 |
+| 主核初始化 | `kernel_init_main` | 创建 K、handler、栈池；登记 idle；不创建等待上下文 | 走查 |
+| 副核初始化 | `kernel_init_secondary` | 每个副核有自己的 K/handler/栈池/idle；不重复初始化调度器 | 走查 |
 | 进程初始化 | `process_init` | 接收队列清零；用户栈池 per-CPU；调度器可接收任务 | 走查 |
 | `user_init` | 事件源删除后 | 不再初始化 `sources`；无空 vtable | 编译 + 走查 |
 | `process_drop` | 无任务/无接收队列条目时销毁 | 进程表项最后释放；无悬挂指针 | 走查 |
@@ -169,7 +174,7 @@ applies_to:
 | 用户 trap | 用户 trap 入口、K、handler、`run_shadow_task` | 系统调用/异常返回后用户任务继续 |
 | 跨进程唤醒 | 接收队列、优先级、`uschedule` 搬运 | 目标任务被唤醒；数据 `u64` 正确 |
 | 多核负载 | per-CPU K/handler/栈池、进程选择 | 无跨 CPU 栈复用；无 handler 队列错配 |
-| 空闲/唤醒 | idle 任务、时钟中断 | 空闲不丢唤醒；无忙等 |
+| 空闲/唤醒 | idle 任务、时钟中断 | 空闲不丢唤醒；无忙等；K/idle 不重复入队 |
 
 ## 不能自动验证的部分
 

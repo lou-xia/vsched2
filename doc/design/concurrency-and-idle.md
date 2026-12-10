@@ -1,5 +1,5 @@
 ---
-status: draft
+status: decided
 applies_to:
   - src/main_loop.rs
   - src/current.rs
@@ -9,7 +9,7 @@ applies_to:
 
 # 调度模块的同步、中断与 idle
 
-本文只补充同步、中断和 idle 的设计，不重复 [调度循环](scheduling-loop/design.md)。K_i 表示 CPU i 的 [影子任务](kernel-shadow-task.md)。同步与中断沿用已有决定；idle 的具体方案待讨论。
+本文只补充同步、中断和 idle 的设计，不重复 [调度循环](scheduling-loop/design.md)。K_i 表示 CPU i 的 [影子任务](kernel-shadow-task.md)。同步与中断沿用已有决定；idle 由内核调度器管理，OS 通过接口创建并登记（Q-063/Q-069）。
 
 ## 同步
 
@@ -56,26 +56,29 @@ K_i 未完成时，本核不能运行用户任务。因此，`trap_handler`（�
 
 ## idle：CPU 没有工作时做什么
 
-### 任务和栈
+### 任务、创建与存储
 
-- 每个 CPU 一个内核 idle 任务，开始调度前创建，固定在本核运行；任务和独立内核栈保留到 CPU 下线。
-- **I-04**：idle 不进普通就绪队列或阻塞队列，不贡献最高优先级；没有其它可执行工作时才选它。运行 idle 不清空或覆盖 K_i。
+- 每个 CPU 一个内核 idle 任务；**只在内核设置**，不为用户进程或用户态中断创建 idle（Q-069）。
+- OS 创建 idle `Task`（循环 `wfi`，独立内核栈，pid = 0），在初始化时通过 `register_idle_task(cpu_id, task)` 登记；调度器保存 per-CPU 指针，任务和栈保留到 CPU 下线。
+- **I-04**：idle 不进普通就绪队列或阻塞队列，不贡献最高优先级；K_i 为 `Ready` 时先恢复 K_i；只有就绪队列和接收队列都取不到任务时才选 idle。
+- idle 只在内核态运行；用户调度器没有任务时进入内核，由内核调度器选择 idle，不在用户态直接运行内核 idle 任务。
 - idle 使用 OS 保证有效的内核映射，`CURRENT_VSPACE` 与实际页表一致；之后恢复 K_i 时仍回到原地址空间。
-- 保留 Q-018 的选择：不用 `SCHEDULER_WAIT_CONTEXT`。idle 循环可以写在调度代码附近，但任务身份、栈和上下文仍需保留。
 
 ### 什么时候可以空闲
 
 - K_i 为 `Ready`：先恢复 K_i，不进入 idle。
 - K_i 为 `Blocked`：只检查内核工作，没有工作才进入 idle。
 - K_i 为 `Running`（无活跃 K）：正常检查内核任务和用户进程，没有工作才进入 idle。
-
-检查范围包括允许处理的接收通知，不能只看就绪队列或最高优先级。任务被其它核取走时重新检查。
+- `uschedule` 在本进程接收队列和就绪队列都取不到任务时，不直接选 idle，而是 `into_kernel`，由 `kschedule` 选 idle。
+- 检查范围包括允许处理的接收通知，不能只看就绪队列或最高优先级。任务被其它核取走时重新检查。
 
 ### 中断和重新调度
 
-进入 idle 前，设置 `CURRENT_TASK` 和当前栈。中断现场保存在 idle 自己的上下文中，不保存在 K_i 或上一业务任务中。
+进入 idle 前，设置 `CURRENT_TASK` 和当前栈。中断现场保存在 idle 自己的上下文中，不保存在 K_i 或上一业务任务中；`TrapInfo.is_shadow = false`。
 
-idle 被中断或主动返回调度循环时，把可恢复现场留在本核槽中，不走普通入队、迁移或回收流程。handler 在其它核完成时，也按记录的 idle 归属处理。未处理完的现场不能复用。
+`trap_entry` 参数 1 且 `IN_KERNEL == true` 时，当前任务置 `Ready` 并记录 TrapInfo；如果当前任务是 **K 或 idle**，不把它放入就绪队列，否则放入就绪队列。
+
+idle 被中断或主动返回调度循环时，把可恢复现场留在本核槽中，不走普通入队、迁移或回收流程。idle 的 `context_type` 为 `Trap` 时用 `restore_trap_context()` 恢复；handler 在其它核完成时，也按记录的 idle 归属处理。未处理完的现场不能复用。
 
 下次选到 idle 时恢复其上下文，继续检查工作；硬件等待期间 idle 仍是当前任务，不把它改成 `Blocked`。idle 不发起业务请求，自身异常交给 OS 处理。
 
@@ -96,11 +99,13 @@ RISC-V 可考虑在最终检查和 WFI 期间保持 SIE 关闭、保留唤醒中
 
 ## 还需确定
 
-问题统一记录在 [台账](../questions.md)，本文不新增公开接口签名：
+问题统一记录在 [台账](../questions.md)；idle 的登记接口为 `register_idle_task(cpu_id, task)`：
 
 - Q-016 已关闭：沿用临时设计；多核 `thread_entry` 切换空栈。
+- Q-063 已关闭：idle 由 OS 通过 `register_idle_task` 创建并交给调度器管理；不使用 `SCHEDULER_WAIT_CONTEXT`。
 - Q-067 已关闭：接收通知的搬运入口按 `uschedule` 第 1 步执行。
 - Q-066 已关闭：K 提前完成时按 Ready/直接恢复规则处理；跨核不主动通知。
+- Q-069 已关闭：idle 只在内核设置，不在每个用户进程/每 CPU 创建用户 idle。
 - Q-021 已关闭：服务任务（`trap_handler`）按关中断处理；子服务任务不属于服务任务。
 
-验证重点：提前或重复唤醒、跨核栈交接、K 提前完成、idle 中断不入队，以及通知恰好在休眠前到达且没有后续时钟中断的情况。
+验证重点：提前或重复唤醒、跨核栈交接、K 提前完成、idle 中断不入队/K 与 idle 不回到就绪队列、接收队列为空后才选 idle，以及通知恰好在休眠前到达且没有后续时钟中断的情况。

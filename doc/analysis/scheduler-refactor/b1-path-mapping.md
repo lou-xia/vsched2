@@ -67,10 +67,10 @@ applies_to:
 | 项 | 内容 |
 |---|---|
 | 现行实现 | `trap_type == 1 && privilege == 0`：处理 `IS_SLEEPING`，分配/复用 trap 栈，先 `push_trap(None, None)`，再把当前任务置 `Ready` 并 `push_prev_task(Ready)`；休眠上下文直接返回 `kschedule`。[main_loop.rs:131](../../../src/main_loop.rs#L131) |
-| 目标设计 | 参数 1 且 `IN_KERNEL == true`：当前内核任务状态置 `Ready`，`TrapInfo(is_shadow = false)` 入队，并把任务放入就绪队列；随后进入 `kschedule`。中断可由任意 vspace 处理。[scheduling-loop/design.md:106](../../design/scheduling-loop/design.md)、[trap.md:70](../../design/trap.md) |
-| 差异 | `部分对齐`。中断任务来源一致；`is_shadow` 缺失；现行经 `push_prev_task`，目标改为直接放入就绪队列并进入 `kschedule`；“休眠上下文”属于现行 `wait_for_runnable_task` 机制；目标设计删除该机制，idle 由 OS 实现（Q-063 已关闭）。 |
+| 目标设计 | 参数 1 且 `IN_KERNEL == true`：当前内核任务状态置 `Ready`，`TrapInfo(is_shadow = false)` 入队；若当前任务是 K 或 idle，则不放入就绪队列，否则放入。随后进入 `kschedule`。中断可由任意 vspace 处理。[scheduling-loop/design.md:106](../../design/scheduling-loop/design.md)、[trap.md:70](../../design/trap.md) |
+| 差异 | `部分对齐`。中断任务来源一致；`is_shadow` 缺失；现行经 `push_prev_task` 把任务放入就绪队列，目标改为直接入队并对 K/idle 跳过入队；“休眠上下文”属于现行 `wait_for_runnable_task` 机制，目标删除并改为 idle 任务（Q-063/Q-069）。 |
 | 受影响接口 | `TrapItem`、`IS_SLEEPING`/等待上下文、idle 任务。 |
-| 关联 Q | Q-063 已关闭（idle 由 OS 实现）。 |
+| 关联 Q | Q-063/Q-069 已关闭（idle 由调度器管理）。 |
 
 ### P-04 `push_prev_task`
 
@@ -78,7 +78,7 @@ applies_to:
 |---|---|
 | 现行实现 | `Ready`：按任务归属放入内核调度器或任务 pid 对应的用户调度器；`Exited`：`dealloc`；`Blocked`：有 `block_queue_id` 时在状态锁内 `block_or_resume`，取得通知则递归放回就绪队列。[main_loop.rs:491](../../../src/main_loop.rs#L491) |
 | 目标设计 | 按 `TaskState` 放入就绪/阻塞队列或释放；`Blocked` 且带 `block_queue_id` 时在队列锁临界区内先降低信号量再判断；`Ready`/`Blocked`/`Exited` 之外报错。[scheduling-loop/design.md:110](../../design/scheduling-loop/design.md) |
-| 差异 | `部分对齐`。主体逻辑一致；`Blocked` 不带 id 时目标设计“无操作”，现行代码也是无操作；目标新增 `Ready` 以外状态报错，现行是 `_state => {}`。`trap_entry` 不再调用本函数（Q-059）；K 不应进入本函数，但目标没有显式断言。 |
+| 差异 | `部分对齐`。主体逻辑一致；`Blocked` 不带 id 时目标设计“无操作”，现行代码也是无操作；目标新增 `Ready` 以外状态报错，现行是 `_state => {}`。`trap_entry` 不再调用本函数（Q-059）；K 和 idle 不应进入本函数对应的就绪队列，需由 `trap_entry` 特殊处理。 |
 | 受影响接口 | `TaskState`、阻塞队列、`push_task`。 |
 
 ### P-05 `kschedule`
@@ -86,7 +86,7 @@ applies_to:
 | 项 | 内容 |
 |---|---|
 | 现行实现 | `kschedule` 循环：`process_schedule` → `ktask_schedule`；返回 2 时 `wait_for_runnable_task` 后重试；没有 K 分支。[main_loop.rs:368](../../../src/main_loop.rs#L368)、[main_loop.rs:576](../../../src/main_loop.rs#L576) |
-| 目标设计 | 更新内核调度器最高优先级；读 K 状态：`Ready` → 按 K.pid 切换地址空间并更新 `CURRENT_VSPACE` → `run_shadow_task`；`Blocked` → 只选内核任务；`Running` → 进程选择后选内核任务或 `into_user`；任务只从就绪队列取，不再遍历事件源。[scheduling-loop/design.md:126](../../design/scheduling-loop/design.md) |
+| 目标设计 | 更新内核调度器最高优先级；读 K 状态：`Ready` → 按 K.pid 切换地址空间并更新 `CURRENT_VSPACE` → `run_shadow_task`；`Blocked` → 只选内核任务，没有则选 idle；`Running` → 进程选择后选内核任务或 `into_user`；任务只从就绪队列取，不再遍历事件源；没有可运行任务时选 idle。[scheduling-loop/design.md:126](../../design/scheduling-loop/design.md) |
 | 差异 | `缺失`。K 分支（含 K 的地址空间切换）、`run_shadow_task`、`into_user` 进入用户调度器都不存在；任务来源仍是事件源数组，需改为仅就绪队列；现行 `ktask_schedule` 会代替用户调度器选用户任务，与 I-02 冲突。 |
 | 受影响接口 | `TaskState`、`Context::into_user`、`Scheduler::pop_task`、优先级。 |
 | 关联 Q | Q-064 已关闭。 |
@@ -96,7 +96,7 @@ applies_to:
 | 项 | 内容 |
 |---|---|
 | 现行实现 | `uschedule(stack_status)` 循环：`process_schedule` → `utask_schedule`；本进程有任务则 `set_current_task` 后返回 0（汇编进入 `run_task`）；否则 `into_kernel`。[main_loop.rs:391](../../../src/main_loop.rs#L391)、[main_loop.rs:623](../../../src/main_loop.rs#L623) |
-| 目标设计 | 先从接收队列迁移任务、写 TCB、置状态/action、入就绪队列；接收队列优先级重置；更新进程/全局优先级；比较后决定 `into_kernel` 或从本进程就绪队列取任务（不再遍历事件源）；`kschedule` 从第 1 步进入。[scheduling-loop/design.md:140](../../design/scheduling-loop/design.md) |
+| 目标设计 | 先从接收队列迁移任务、写 TCB、置状态/action、入就绪队列；接收队列优先级重置；更新进程/全局优先级；比较后决定 `into_kernel` 或从本进程就绪队列取任务（不再遍历事件源）；本进程取不到任务时 `into_kernel`，由内核选择 idle；`kschedule` 从第 1 步进入。[scheduling-loop/design.md:140](../../design/scheduling-loop/design.md) |
 | 差异 | `缺失`接收队列迁移和优先级协议；任务来源仍是事件源数组，需改为仅就绪队列；`utask_schedule` 只处理“本进程/其它进程”两分支，没有“当前 > 全局则陷入内核”的比较；进入位置也不是设计规定的第 1 步。 |
 | 受影响接口 | 接收队列、`Task` 唤醒数据、优先级、`Context::into_kernel`。 |
 | 关联 Q | Q-060/Q-062/Q-065 已关闭。 |
@@ -143,7 +143,7 @@ applies_to:
 | 项 | 内容 |
 |---|---|
 | 现行实现 | `process_schedule` 调 `ProcessInfoTable::highest_prio_process` 扫描 `ProcessInfo.highest_prio[cpu]`；调度器在 `pop_task`/`push_task` 时通过 `update_prio` 写入该字段；`hightest_priority` 从事件源数组计算。[main_loop.rs:555](../../../src/main_loop.rs#L555)、[process_info.rs:104](../../../src/schedule/process_info.rs#L104)、[scheduler.rs:289](../../../src/schedule/scheduler.rs#L289) |
-| 目标设计 | `kschedule` 在进程选择阶段更新全局优先级；`uschedule` 在任务选择阶段更新；VVAR 只共享最高优先级；内核计算同时计入接收队列与就绪队列。新实现中优先级**不是 per-CPU**：每个进程只有一个综合最高优先级，需合并不同核心的 `highest_prio`。[scheduling-loop/design.md:132](../../design/scheduling-loop/design.md)、[cross-process-wake.md:74](../../design/cross-process-wake.md) |
+| 目标设计 | `kschedule` 在进程选择阶段更新全局优先级；`uschedule` 在任务选择阶段更新；VVAR 只共享最高优先级；内核计算同时计入接收队列与就绪队列。新实现中优先级**不是 per-CPU**：每个进程只有一个综合最高优先级，需合并不同核心的 `highest_prio`；idle 不贡献优先级。[scheduling-loop/design.md:132](../../design/scheduling-loop/design.md)、[cross-process-wake.md:74](../../design/cross-process-wake.md) |
 | 差异 | `部分对齐`。现行 `ProcessInfo.highest_prio` 是 `[AtomicIsize; CPU_NUM]`（per-CPU），目标要改为每进程一个值并合并各核心优先级；现有没有接收队列项；`process_schedule` 的扫描方式与“kschedule 更新”时机不同。 |
 | 受影响接口 | `ProcessInfo.highest_prio`、`update_prio`、`Scheduler::pop_task`、接收队列。 |
 | 关联 Q | Q-060/Q-062/Q-065 已关闭。 |
@@ -186,15 +186,15 @@ applies_to:
 | 受影响接口 | `wake`/`wake_task` 语义限制为同进程用户任务/内核任务；跨进程使用新的接收队列接口；`Task::set_wake_data`、`ProcessInfo`、`VvarData`、`uschedule`。 |
 | 关联 Q | Q-060/Q-062/Q-065 已关闭。 |
 
-### P-16 空闲等待
+### P-16 空闲等待与 idle
 
 | 项 | 内容 |
 |---|---|
 | 现行实现 | `wait_for_runnable_task` 使用 `SCHEDULER_WAIT_CONTEXT` 作为等待上下文，设置 `IS_SLEEPING`，二次检查无任务后 `wait_irqs()`（`wfi`）。[main_loop.rs:438](../../../src/main_loop.rs#L438)、[current.rs:31](../../../src/current.rs#L31) |
-| 目标设计 | Q-018 决定不使用 `SCHEDULER_WAIT_CONTEXT`，核心闲时等待由 idle 任务实现；调度循环设计没有展开 idle 任务。[kernel-shadow-task.md:168](../../design/kernel-shadow-task.md) |
-| 差异 | `冲突`（目标要求删除）且 `缺失`（idle 任务未设计）。 |
-| 受影响接口 | `SCHEDULER_WAIT_CONTEXT`、`IS_SLEEPING`、`wait_irqs`、初始化。 |
-| 关联 Q | Q-063 已关闭（idle 由 OS 实现）。 |
+| 目标设计 | 不使用 `SCHEDULER_WAIT_CONTEXT`；OS 通过 `register_idle_task(cpu_id, task)` 创建/登记 per-CPU 内核 idle 任务（pid=0，循环 `wfi`，独立内核栈），调度器保存并管理；idle 不进就绪/阻塞队列、不贡献优先级；就绪队列和接收队列都取不到任务时选 idle；用户调度器取不到任务时 `into_kernel`，由内核选 idle。[concurrency-and-idle.md](../../design/concurrency-and-idle.md) |
+| 差异 | `冲突`（删除等待上下文/`IS_SLEEPING`）且 `缺失`（idle 创建/登记/选择、trap_entry 的 K/idle 例外）。 |
+| 受影响接口 | `SCHEDULER_WAIT_CONTEXT`、`IS_SLEEPING`、`wait_irqs`、`register_idle_task`、初始化、`kschedule`/`uschedule`。 |
+| 关联 Q | Q-063/Q-069 已关闭。 |
 
 ### P-17 `Context` 与汇编入口
 
@@ -211,8 +211,8 @@ applies_to:
 | 项 | 内容 |
 |---|---|
 | 现行实现 | `kernel_init_main/secondary`：创建 `SCHEDULER_WAIT_CONTEXT`，初始化内核调度器/栈；`process_init`：注册进程、初始化用户调度器和用户栈池；`user_init`：初始化事件源。[api.rs:41](../../../src/api.rs#L41)、[api.rs:153](../../../src/api.rs#L153)、[api.rs:258](../../../src/api.rs#L258) |
-| 目标设计 | 每 CPU 创建 K、预创建 trap handler、初始化 per-CPU 用户栈池；事件源删除；接收队列加入 VVAR。[kernel-shadow-task.md:52](../../design/kernel-shadow-task.md)、[trap.md:63](../../design/trap.md) |
-| 差异 | `部分对齐`。初始化骨架可复用，但 K、per-CPU handler、per-CPU 栈锁、接收队列都缺失；等待上下文要删除。 |
+| 目标设计 | 每 CPU 创建 K、预创建 trap handler、登记 idle 任务、初始化 per-CPU 用户栈池；事件源删除；接收队列加入 VVAR。[kernel-shadow-task.md:52](../../design/kernel-shadow-task.md)、[trap.md:63](../../design/trap.md) |
+| 差异 | `部分对齐`。初始化骨架可复用，但 K、per-CPU handler、idle 登记、per-CPU 栈锁、接收队列都缺失；等待上下文要删除。 |
 | 受影响接口 | `kernel_init_*`、`process_init`、`user_init`、`VvarData`。 |
 
 ### P-19 顺序/竞态差异汇总
@@ -221,7 +221,7 @@ applies_to:
 |---|---|---|---|
 | O-01 | 同步 trap：`set_state(Blocked)` → `push_prev_task` → `push_trap` | `set_state(Blocked)` → `push_trap` → `kschedule` | 已解决（Q-059）：`trap_entry` 不再调用 `push_prev_task`，handler 提前置 `Ready` 不会与后续入队冲突。[main_loop.rs:93](../../../src/main_loop.rs#L93) |
 | O-02 | 中断：`push_trap` → `set_state(Ready)` → `push_prev_task` | `set_state(Ready)` → `push_trap` → 放入就绪队列 → `kschedule` | 已解决（Q-059）：不再经过 `push_prev_task`；中断任务直接进入就绪队列。 |
-| O-03 | `kschedule` 内循环等待并重试 | `kschedule` 单次选择，无任务时由 OS idle 任务承担等待 | 现行 `wait_for_runnable_task` 与 Q-018 冲突；Q-063 已关闭（idle 由 OS 实现）。 |
+| O-03 | `kschedule` 内循环等待并重试 | `kschedule` 单次选择，无任务时选 idle 任务 | 现行 `wait_for_runnable_task` 与 Q-018 冲突；Q-063/Q-069 已关闭（idle 由调度器管理）。 |
 | O-04 | `utask_schedule` 先比较“是否本进程”，再由 kschedule 选用户任务 | `uschedule` 先比较当前/全局，再取任务 | 现行“内核替用户选任务”与 I-02 冲突；Q-064 已关闭。 |
 
 ## 覆盖检查

@@ -10,7 +10,7 @@ applies_to:
 
 # 调度循环与路径
 
-> 阶段 A2 的目标设计，不是当前代码。本文按节点 D-004（影子任务）和 Q-049（直接恢复 per-CPU K）重写；最新图见 [调度循环设计图索引](README.md)，与现行实现的差异见 [阶段 B 分析](../../analysis/scheduler-refactor/README.md)。
+> 阶段 A2 的目标设计，不是当前代码。本文按节点 D-004（影子任务）和 Q-049（直接恢复 per-CPU K）重写；最新图见 [调度循环设计图索引](README.md)，与现行实现的差异见 [阶段 B 分析](../../analysis/scheduler-refactor/README.md)。idle 的选择规则见本文 `kschedule`/`uschedule` 与 [同步、中断与 idle](../concurrency-and-idle.md)。
 
 ## 问题/目标/非目标
 
@@ -24,7 +24,7 @@ applies_to:
 - VVAR 只共享最高优先级，进程选择在内核，用户只做是否陷入内核（即切换进程或运行内核态任务）的判断；
 - 把 IRQ 状态、上下文和栈的保存/恢复边界写清楚。
 
-**非目标**：不展开 trap 原因对应的业务处理；不设计无锁化；不修改代码；不重复 `kernel-shadow-task.md` 的状态机细节；不设计 idle 任务（由 OS 实现，Q-063）。
+**非目标**：不展开 trap 原因对应的业务处理；不设计无锁化；不修改代码；不重复 `kernel-shadow-task.md` 的状态机细节。
 
 ## 模型
 
@@ -103,7 +103,7 @@ applies_to:
    1. 参数为2：进入`kschedule`。
    2. 参数为0或1 && `IN_KERNEL == false`：`CURRENT_TASK = K`，设置 K 的 pid/地址空间，`IN_KERNEL = true`，`CURRENT_TASK`状态设为`Blocked`，把任务和 `TrapInfo` （`is_shadow = true`）加入 trap 处理队列；
    3. 参数为0 && `IN_KERNEL == true`：`CURRENT_TASK`状态设为`Blocked`，把任务和 `TrapInfo` （`is_shadow = false`）加入 trap 处理队列；
-   4. 参数为1 && `IN_KERNEL == true`：`CURRENT_TASK`状态设为`Ready`，把 `TrapInfo` （`is_shadow = false`）加入 trap 处理队列，把任务放入就绪队列；
+   4. 参数为1 && `IN_KERNEL == true`：`CURRENT_TASK`状态设为`Ready`，把 `TrapInfo` （`is_shadow = false`）加入 trap 处理队列；若 `CURRENT_TASK` 是 K 或 idle，则不放入就绪队列，否则把任务放入就绪队列；
 3. 若 `trap_handler` 阻塞：设置其 pid 为 `CURRENT_VSPACE`，唤醒该 handler；
 4. 进入 `kschedule`。
 
@@ -121,7 +121,7 @@ applies_to:
    3. `Blocked` && 不带 `block_queue_id`：本步骤无操作；
    4. `Exited`：释放任务；
    5. 其它状态：报错退出。
-2. 按 `IN_KERNEL` 选择进入`kschedule`或`uschedule`。
+2. 按 `IN_KERNEL` 选择进入`kschedule`或`uschedule`。K 和 idle 不进入本函数对应的就绪队列；`trap_entry` 已对它们做特殊处理。
 
 ### [`kschedule`](任务切换模型-kschedule（0003新版）.png)
 
@@ -132,10 +132,10 @@ applies_to:
 1. 合并各核心的 `highest_prio`，更新内核调度器最高优先级（每个进程一个值，不是 per-CPU 数组）；
 2. 读取 K 的 `TaskState`：
    1. `Ready`：按 K 的 pid 切换地址空间并更新 `CURRENT_VSPACE`（与内核任务选择后的地址空间切换对应），设置 `CURRENT_TASK` 为影子任务，跳转 `run_shadow_task`。
-   2. `Blocked`：跳过进程选择，只在内核调度器取出最高优先级任务，按需切换地址空间并更新`CURRENT_VSPACE`，设置 `CURRENT_TASK`，跳转`run_task`。
+   2. `Blocked`：跳过进程选择，只在内核调度器取出最高优先级任务；若没有内核任务，取本 CPU 的 idle 任务。按需切换地址空间并更新`CURRENT_VSPACE`，设置 `CURRENT_TASK`，跳转`run_task`。
    3. `Running`（无 K）：比较当前最高优先级与其它进程最高优先级（数值越小越高），选择进程/地址空间；
-      1. 当前 **≤** 全局（选中内核）：在内核调度器取出最高优先级任务，按需切换地址空间并更新`CURRENT_VSPACE`，设置 `CURRENT_TASK`，跳转`run_task`。
-      2. 当前 **>** 全局（选中用户进程）：更新 `CURRENT_VSPACE`，调度器若使用空栈则回收栈，按需切换地址空间，`into_user`，进入 `uschedule`。
+      1. 当前 **≤** 全局（选中内核）：在内核调度器取出最高优先级任务；若内核调度器也没有任务，则取本 CPU 的 idle 任务。按需切换地址空间并更新`CURRENT_VSPACE`，设置 `CURRENT_TASK`，跳转`run_task`。
+      2. 当前 **>** 全局（选中用户进程）：更新 `CURRENT_VSPACE`，调度器若使用空栈则回收栈，按需切换地址空间，`into_user`，进入 `uschedule`；若用户进程取不到任务，返回内核后由内核调度器选择 idle。
 
 ### [`uschedule`](任务切换模型-uschedule（0003新版）.png)
 
@@ -158,7 +158,7 @@ applies_to:
 6. 在进程调度器取出最高优先级任务，若新优先级低于全局则更新全局；
 7. 设置 `CURRENT_TASK`；
 8. 按需回收/复用调度器栈；
-9. 进入`run_task`。
+9. 若本进程就绪队列/接收队列都取不到任务：不直接运行 idle，`into_kernel` 回到内核，由 `kschedule` 选择 idle；否则进入 `run_task`。
 
 `kschedule`与`uschedule`更新全局优先级的时机不同：
 

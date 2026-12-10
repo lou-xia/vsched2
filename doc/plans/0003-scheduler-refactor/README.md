@@ -12,7 +12,7 @@ applies_to:
 
 # 调度模块重构计划
 
-> 当前处于计划制定阶段：阶段 A（设计收束）和阶段 B（差异分析）已完成，design 已标 `decided`；Q-058–Q-067 已全部关闭；C 阶段实施切片尚未生成。
+> 当前处于计划制定阶段：阶段 A（设计收束）和阶段 B（差异分析）已完成，design 已标 `decided`；Q-058–Q-067、Q-069 已全部关闭；C 阶段实施切片尚未生成。
 
 ## 背景与目标
 
@@ -129,7 +129,7 @@ applies_to:
 
 - 主干路径中 `thread_entry` 和 `run_task` 的协程部分与目标最接近；`kschedule`/`uschedule`/`run_shadow_task`/用户 trap 入口/接收队列基本缺失。
 - 两处冲突不能靠改名解决：内核替用户调度器选任务（B1/P-05）、事件源/trap 队列接入（B1/P-14）；同步 trap 的入队顺序已由 Q-059 解决。
-- Q-058–Q-063、Q-065 已关闭：K 通过 `current_shadow_task()` 获取；`trap_entry` 不再调用 `push_prev_task`；`Task::set_wake_data(u64)`；handler 每 CPU 预创建；发送方优先级来源由进程约定；idle 由 OS 实现；接收队列按 pid 独立数组。
+- Q-058–Q-063、Q-065 已关闭：K 通过 `current_shadow_task()` 获取；`trap_entry` 不再调用 `push_prev_task`；`Task::set_wake_data(u64)`；handler 每 CPU 预创建；发送方优先级来源由进程约定；idle 由 OS 注册、调度器管理；接收队列按 pid 独立数组。
 - Q-064 已关闭：`restore_context` 拆为 `restore_thread_context`/`restore_trap_context`，新增 `context_type`（`Thread`/`Coroutine`/`Trap`），删除 `into_user_context`；K 在 `kschedule` 切换地址空间后用 `restore_trap_context`。
 - `design/` 已按用户确认标为 `decided`；`decided` 表示目标已批准，不表示剩余 Q 已关闭。
 
@@ -166,9 +166,9 @@ applies_to:
 ## 当前状态
 
 - 当前所在：阶段 B（差异分析）已完成；B 产出见 [B1](../../analysis/scheduler-refactor/b1-path-mapping.md)–[B4](../../analysis/scheduler-refactor/b4-validation.md)。
-- Q-058–Q-067 已全部关闭；所有 `design/` 文档已标 `decided`。
-- Q-058–Q-067 已全部关闭；C 阶段实施切片尚未生成，按用户要求暂不开始；当前不预设切片顺序，也不写占位步骤。
-- 已关闭的相关 Q：Q-049、Q-050、Q-051、Q-052、Q-053、Q-054、Q-055、Q-007、Q-018、Q-048、Q-058、Q-059、Q-060、Q-061、Q-062、Q-063、Q-064、Q-065、Q-066、Q-067。
+- Q-058–Q-067、Q-069 已全部关闭；所有 `design/` 文档已标 `decided`。
+- Q-058–Q-067、Q-069 已全部关闭；C 阶段实施切片尚未生成，按用户要求暂不开始；当前不预设切片顺序，也不写占位步骤。
+- 已关闭的相关 Q：Q-049、Q-050、Q-051、Q-052、Q-053、Q-054、Q-055、Q-007、Q-018、Q-048、Q-058、Q-059、Q-060、Q-061、Q-062、Q-063、Q-064、Q-065、Q-066、Q-067、Q-069。
 - 延期 Q：Q-019、Q-028、Q-047；不阻塞 B 或 C，但 Q-047 会影响删除事件源后的初始化合并。
 - 在 C 切片生成前，本计划保持 `draft`，不更新为 `active`。
 

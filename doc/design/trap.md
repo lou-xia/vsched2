@@ -95,6 +95,12 @@ trap 入口
 - **I-12 上下文恢复接口**：`Task::context_type()` 返回 `Thread`/`Coroutine`/`Trap`；K 和内核任务被 trap（`Trap`）使用 `Task::restore_trap_context()`（执行 `sret`，特权级由保存的上下文决定）；`Thread` 使用 `restore_thread_context()`；`Context::into_user_context` 删除（Q-064）。
 - **I-13 子服务任务**：子服务任务只处理一条 TrapInfo，不访问 `TrapWaitQueue`，不属于启动 handler 池，不受 handler 不阻塞/不切 vspace 的限制。
 
+### idle 的 trap
+
+- idle 是内核任务（pid = 0），不进入 `TrapWaitQueue` 的 `TrapItem.task`（idle 自身被中断时，`is_shadow = false`）。
+- idle 被中断时，trap 上下文保存在 idle 自己的 TCB，不保存到 K；`trap_entry` 参数 1 且 `IN_KERNEL == true` 时，idle 状态置 `Ready`，但不放回就绪队列，由内核调度器在无任务时重新选择。
+- **I-14 idle 不入队**：idle 不进就绪/阻塞队列，不贡献最高优先级；K 为 `Ready` 时优先恢复 K。只有就绪队列和接收队列都取不到任务时才选 idle。
+
 用户栈池的同步前提：
 
 - 栈池及其同步结构必须按 CPU 隔离；只有数据按 CPU 分槽、但所有 CPU 共用一把锁，不满足“无多核并发”。

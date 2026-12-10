@@ -99,7 +99,7 @@ applies_to:
 **时序**：
 
 1. 设置 `current_stack` 为当前栈，分配新的预保存栈；
-2. 参数解析（0/1/2）并根据 `IN_KERNEL` 判断；
+2. 先读取更新前的 `IN_KERNEL`（表示 trap 发生前的特权级），再解析参数（0/1/2）并据此判断；分支处理后再把 `IN_KERNEL` 设为 true；
    1. 参数为2：进入`kschedule`。
    2. 参数为0或1 && `IN_KERNEL == false`：`CURRENT_TASK = K`，设置 K 的 pid/地址空间，`IN_KERNEL = true`，`CURRENT_TASK`状态设为`Blocked`，把任务和 `TrapInfo` （`is_shadow = true`）加入 trap 处理队列；
    3. 参数为0 && `IN_KERNEL == true`：`CURRENT_TASK`状态设为`Blocked`，把任务和 `TrapInfo` （`is_shadow = false`）加入 trap 处理队列；

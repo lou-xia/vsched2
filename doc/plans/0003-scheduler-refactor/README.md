@@ -12,7 +12,7 @@ applies_to:
 
 # 调度模块重构计划
 
-> 当前处于计划制定阶段：阶段 A（设计收束）和阶段 B（差异分析）已完成，A 阶段 design 已标 `decided`；合入的 `task-model/design.md` 仍为 `draft`，待评审；Q-058–Q-067、Q-069 已全部关闭；C 阶段实施切片尚未生成。
+> 当前处于计划制定阶段：阶段 A（设计收束）和阶段 B（差异分析）已完成，A 阶段 design 已标 `decided`；合入的 `task-model/design.md` 是补充材料，不属于 C 前置；Q-058–Q-067、Q-069 已全部关闭；C 阶段实施切片尚未生成。
 
 ## 背景与目标
 
@@ -130,7 +130,7 @@ applies_to:
 - 主干路径中 `thread_entry` 和 `run_task` 的协程部分与目标最接近；`kschedule`/`uschedule`/`run_shadow_task`/用户 trap 入口/接收队列基本缺失。
 - 两处冲突不能靠改名解决：内核替用户调度器选任务（B1/P-05）、事件源/trap 队列接入（B1/P-14）；同步 trap 的入队顺序已由 Q-059 解决。
 - Q-058–Q-067、Q-069 已关闭：K 通过 `current_shadow_task()` 获取；`trap_entry` 不再调用 `push_prev_task`；`Task::set_wake_data(u64)`；启动 handler 每 CPU 预创建，子服务任务处理耗时/阻塞/跨 vspace；`restore_context` 拆为 `restore_thread_context`/`restore_trap_context`，`context_type` 取代 `is_coroutine`；idle 由 OS 注册、调度器管理；接收队列按 pid 独立数组。
-- `design/` 中 A 阶段设计已标 `decided`；合入的 `task-model/design.md` 仍为 `draft`，待评审。
+- `design/` 中 A 阶段设计已标 `decided`；合入的 `task-model/design.md` 是补充材料，不属于 C 前置。
 
 ### B 的完成门槛
 
@@ -139,9 +139,17 @@ applies_to:
 - 能按依赖把改动分组，并说明每组如何验证：已完成（B3/B4）。
 - 未完成项：无设计缺口；C 切片尚未生成，按用户要求暂不开始。
 
-## 阶段 C：实施切片
+## 阶段 C：切片生成与实施
 
-阶段 C 的步骤由 B 的改动清单和依赖生成，当前不预设固定阶段名，也不写占位步骤。
+切片生成属于 C 阶段的入口工作（C0），与实施切片（C1+）分开；C0 不是独立阶段。
+
+### C0：切片生成与评审（C 的入口）
+
+- 从 B3 的改动清单和依赖生成 C1.. 实施切片；
+- 每个切片写清目标、接口影响、前置依赖、文档更新、验证、完成标准和回滚方式；
+- C0 完成后才把本计划从 `draft` 改为 `active`；当前不预设切片顺序。
+
+### C1+：实施切片
 
 每个切片至少包含：
 
@@ -165,7 +173,7 @@ applies_to:
 ## 当前状态
 
 - 当前所在：阶段 B（差异分析）已完成；B 产出见 [B1](../../analysis/scheduler-refactor/b1-path-mapping.md)–[B4](../../analysis/scheduler-refactor/b4-validation.md)。
-- Q-058–Q-067、Q-069 已全部关闭；A 阶段 design 已标 `decided`，合入的 `task-model/design.md` 仍为 `draft`，待评审。
+- Q-058–Q-067、Q-069 已全部关闭；A 阶段 design 已标 `decided`，合入的 `task-model/design.md` 是补充材料，不属于 C 前置。
 - C 阶段实施切片尚未生成，按用户要求暂不开始；当前不预设切片顺序，也不写占位步骤。
 - 已关闭的相关 Q：Q-049、Q-050、Q-051、Q-052、Q-053、Q-054、Q-055、Q-007、Q-018、Q-048、Q-058、Q-059、Q-060、Q-061、Q-062、Q-063、Q-064、Q-065、Q-066、Q-067、Q-069。
 - 延期 Q：Q-019、Q-028、Q-047；不阻塞 B 或 C，但 Q-047 会影响删除事件源后的初始化合并。

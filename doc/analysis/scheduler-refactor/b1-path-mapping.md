@@ -48,7 +48,7 @@ applies_to:
 | 项 | 内容 |
 |---|---|
 | 现行实现 | 用户态进入内核态 trap 后，现行代码按 `privilege == 0` 当作内核任务处理；没有 K，也没有 `IN_KERNEL == false` 分支。[main_loop.rs:63](../../../src/main_loop.rs#L63) |
-| 目标设计 | 参数 0/1 且 `IN_KERNEL == false`：把上下文保存到 per-CPU K；`CURRENT_TASK = K`，`K.pid = U.pid`，`IN_KERNEL = true`，K 状态 `Blocked`；入队 `TrapItem(is_shadow = true)`，唤醒 handler。[scheduling-loop/design.md:101](../../design/scheduling-loop/design.md) |
+| 目标设计 | 先读取更新前的 `IN_KERNEL`（表示 trap 发生前的特权级）；参数 0/1 且 `IN_KERNEL == false` 时，把上下文保存到 per-CPU K；`CURRENT_TASK = K`，`K.pid = U.pid`，`IN_KERNEL = true`，K 状态 `Blocked`；入队 `TrapItem(is_shadow = true)`，唤醒 handler。[scheduling-loop/design.md:101](../../design/scheduling-loop/design.md) |
 | 差异 | `缺失`。用户态发生的内核态 trap 与“内核态自身被 trap”不同，现行路径没有区分；K 的取得、`is_shadow`、handler 唤醒都没有实现。 |
 | 受影响接口 | `TrapInfo::from_task` 的入参是 K（K 也是 trap 上下文的内核态任务，不需要为 K 改语义）；OS trap 入口需要取得 K；`Task::pid/set_pid`；`Context`/汇编入口。 |
 | 关联 Q | Q-058 已关闭（OS 通过 `current_shadow_task()` 取得 K）；Q-061 已关闭（handler 只在启动时创建）。 |

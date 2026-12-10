@@ -95,7 +95,7 @@ applies_to:
 | 用户态发生的内核态 trap | OS 保存上下文到 K；`CURRENT_TASK=K`、K.pid=U.pid、K `Blocked`、`TrapItem(is_shadow=true)` |
 | 内核态 trap | 保存到当前内核任务；`is_shadow=false`；不使用 K |
 | 用户态中断 | `privilege == 1` 保持未实现 |
-| trap 入口参数 | `trap_type` 0/1/2 与旧 `IN_KERNEL`/`from_user` 的传递方式必须明确；当前只有“trap 后 privilege”不足以区分用户态发生的内核态 trap 与内核态 trap |
+| trap 入口参数 | `trap_entry` 先读取更新前的 `IN_KERNEL`（表示 trap 发生前的特权级），据此分支；分支后再把 `IN_KERNEL` 设为 true。不需要新增 `from_user` 参数 |
 | K 恢复 | K `Ready` 时 `kschedule` 切地址空间，`run_shadow_task` 设 `CURRENT_TASK=U` 后 `K.restore_trap_context()` |
 | 跨核 | 先写结果/Ready，不主动 IPI；目标核由时钟中断唤醒 |
 
@@ -138,12 +138,11 @@ applies_to:
 
 ## 11. 当前未决/风险
 
-1. `trap_entry` 的 `from_user`/旧 `IN_KERNEL` 参数未在 ABI 中定稿；只靠 trap 后 `privilege` 不能区分两类 trap。
-2. 用户态 vtable/Context 还没有实现；`ContextImpl::into_kernel` 在 kernel panic，用户调度器无法进入内核。
-3. `Task` 的 `context_type` 与 OS 内部 `CtxType`（Thread/Interrupt）不是一一对应，需要明确的映射（Coroutine=无 stack ctx，Trap=Interrupt）。
-4. `is_kernel` 目前在 OS 恒为 true；K、idle、用户任务需要可靠区分。
-5. `TrapInfo::handle` 的 async 子服务任务与 TrapInfo 生命周期需要 OS 侧所有权设计；调度器只保证“handle 不阻塞”的契约。
-6. 用户态 `StackHandler`/VVAR 映射大小、接收队列容量（约 70–100 KiB）需要实际映射验证。
+1. 用户态 vtable/Context 还没有实现；`ContextImpl::into_kernel` 在 kernel panic，用户调度器无法进入内核。
+2. `Task` 的 `context_type` 与 OS 内部 `CtxType`（Thread/Interrupt）不是一一对应，需要明确的映射（Coroutine=无 stack ctx，Trap=Interrupt）。
+3. `is_kernel` 目前在 OS 恒为 true；K、idle、用户任务需要可靠区分。
+4. `TrapInfo::handle` 的 async 子服务任务与 TrapInfo 生命周期需要 OS 侧所有权设计；调度器只保证“handle 不阻塞”的契约。
+5. 用户态 `StackHandler`/VVAR 映射大小、接收队列容量（约 70–100 KiB）需要实际映射验证。
 
 ## 相关文档
 

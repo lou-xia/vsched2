@@ -26,7 +26,7 @@ applies_to:
 
 | 组 | 内容 | 主要代码锚点 | 前置 | 可并行 | 独立编译/验证 | 外部接口评审 |
 |---|---|---|---|---|---|---|
-| G0 | 设计已收束：Q-058–Q-067、Q-069 全部关闭，A 阶段 design 标 `decided`；合入的 task-model 仍为 `draft`；无剩余阻塞 Q | `design/`、`questions.md` | — | — | 不涉及代码 | 无 |
+| G0 | 设计已收束：Q-058–Q-067、Q-069 全部关闭，A 阶段 design 标 `decided`；合入的 task-model 是补充材料，不属于 C 前置；无剩余阻塞 Q | `design/`、`questions.md` | — | — | 不涉及代码 | 无 |
 | G1 | `Irq` interface 与共享代码替换 | [interface.rs:72](../../../src/interface.rs#L72)、[api.rs:436](../../../src/api.rs#L436)、[main_loop.rs:787](../../../src/main_loop.rs#L787)、[trap_wait_queue.rs:117](../../../src/schedule/trap_wait_queue.rs#L117) | G0 | 与 G4 可并行（G4 先用现有 IRQ，G1 后替换） | 可编译；用户态 no-op / 内核态嵌套 restore 可走查 | I-01/I-02/I-04 |
 | G2 | `Task`/`TrapInfo` 接口基线：`usize` IRQ state、删除 `Blocking`、`context_type` 取代 `is_coroutine`、`restore_*` 拆分、`set_wake_data`、`from_task`（K 不特殊）、`new_handler` 语义 | [interface.rs:226](../../../src/interface.rs#L226)、[interface.rs:129](../../../src/interface.rs#L129)、[block_queue.rs:313](../../../src/block_and_wake/block_queue.rs#L313) | G1 | 与 G3 可并行 | 只改接口会破坏 OS 适配；需与 OS 桩一起编译，不能独立运行 | T-02/T-03/T-07/T-08/R-01/R-03 |
 | G3 | 删除事件源 `sources` 数组；`Scheduler` 保留 `ReadyQueue` 和 per-CPU `TrapWaitQueue`；`ReadyQueue` 去 vtable | [scheduler.rs:52](../../../src/schedule/scheduler.rs#L52)、[scheduler.rs:102](../../../src/schedule/scheduler.rs#L102)、[event_source.rs:119](../../../src/schedule/event_source.rs#L119)、[ready_queue.rs:69](../../../src/schedule/ready_queue.rs#L69) | G1 | 与 G2 可并行 | 可编译；基本调度/就绪队列可走查；trap 队列保留 | 无 OS 签名变化；`user_init` 受影响 |

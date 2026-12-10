@@ -1,0 +1,156 @@
+---
+status: draft
+applies_to:
+  - src/interface.rs
+  - src/api.rs
+  - src/main_loop.rs
+  - src/current.rs
+  - src/arch
+  - src/schedule
+---
+
+# 调度器侧 OS 契约
+
+> 本文只列 **vsched2** 为适配 async-os 必须提供/保证的接口、ABI 和验证边界；OS 仓的具体改动见 [async-os 适配改动清单](../os-adaptation/required-changes.md)。两份分析分开评审，未来计划也分开。
+
+## 1. vDSO 生成与 vtable ABI
+
+| 契约 | 内容 | 验证 |
+|---|---|---|
+| 生成物 | `vdso/build.rs` 从 vsched2 生成 `libvsched2.so` 和 `libvsched2` wrapper；wrapper 的 `VdsoVTable` 由生成器写死符号偏移 | 重新生成后对比符号表；不能手改偏移 |
+| vtable 集合 | 至少覆盖 `Task`/`Stack`/`Context`/`TrapInfo`/`SMP`/`VSpace`/`UserData`，新增 `Irq`；目标 `Task` 的 vtable 参数数量会变 | `init_vtable_*` 全部非空；kernel/user 两侧各初始化一次 |
+| 用户/内核 vtable | 内核态与用户态各有一套 vtable；用户态不能调用内核实现 | 用户态 `into_kernel`/`Task` 调用不进入 kernel 函数 |
+| 符号/入口 | `raw_trap_entry`、`raw_thread_entry`、`raw_run_task`、`raw_kschedule`、`raw_uschedule` 的入口约定 | OS 汇编/跳转表逐项核对 |
+| VVAR | `VvarData` 增加接收队列；`get_vvar_data` 的 `vvar_size` 会变化 | `vdso/src/lib.rs` 的 `VVAR_PAGES`/映射大小足够；每进程/全局语义正确 |
+
+## 2. `Task` 契约
+
+目标接口（以 `src/interface.rs` 为准）：
+
+- `state`/`set_state`；
+- `set_action`/`state_lock_acquire`/`state_lock_release`；
+- `priority`；
+- `context_type() -> ContextType`（`Thread`/`Coroutine`/`Trap`），取代 `is_coroutine`；
+- `is_kernel`/`pid`/`set_pid`；
+- `resched`；
+- `restore_thread_context`/`restore_trap_context`；
+- `poll(&self, cx)`；
+- `thread_stack`/`set_return_value`；
+- `set_irq_state(usize)`/`get_irq_state() -> usize`；
+- `set_wake_data(u64)`；
+- `dealloc`。
+
+调度器必须保证：
+
+- 恢复路径按 `context_type` 调用对应方法；K 固定 `Trap`；
+- `restore_trap_context` 不切换地址空间、不设置当前栈；调用方先设置 `CURRENT_VSPACE`、`CURRENT_TASK`、`current_stack`；
+- `set_wake_data` 只在目标地址空间由接收方调用；发送方不能调用目标 `Task`；
+- `TaskState` 不再有 `Blocking`；OS 内部旧状态必须封装在 OS 侧，不能泄漏给调度器；
+- `is_coroutine` 删除；`thread_entry`/`run_task` 使用 `context_type`。
+
+## 3. `TrapInfo` 契约
+
+| 契约 | 内容 |
+|---|---|
+| `from_task` | 入参是 trap 上下文的内核任务；K 与内核态被 trap 任务同类，不增加 K 特殊分支 |
+| `handle` | 简单 trap 可 inline；耗时/阻塞/跨 vspace 必须创建子服务任务并返回，不能阻塞 startup handler |
+| `new_handler` | 只创建每个 CPU 的 startup handler；不在运行期动态创建 |
+| 子服务任务 | 只处理一条 TrapInfo；不访问 `TrapWaitQueue`；可阻塞/切 vspace；不属于 handler 池 |
+| 生命周期 | TrapInfo/关联任务/进程表项在完成前有效；`dealloc` 一次 |
+
+## 4. `Context` 契约
+
+| 契约 | 内容 |
+|---|---|
+| `into_user(ustack)` | 签名不变；语义改为进入 `uschedule` 第 1 步，不是 `run_task` |
+| `into_user_context` | 删除；K 恢复改用 `Task::restore_trap_context` |
+| `into_kernel` | 用户态调度器需要内核时进入 `trap_entry` 参数 2 → `kschedule` |
+| 地址空间 | `run_shadow_task` 前由 `kschedule` 的 K `Ready` 分支切换 `CURRENT_VSPACE`；`restore_trap_context` 不切 |
+| 栈 | `run_shadow_task` 设置 K 的 `current_stack`；用户栈由 K 的 trap 上下文恢复 |
+
+## 5. `Irq` 契约
+
+- `Irq::disable() -> usize`/`restore(usize)`；用户态 no-op，内核态架构实现；
+- vtable 由用户/内核各自初始化；
+- 共享代码不直接依赖 `kernel_guard`；
+- OS 的 `Task::set/get_irq_state` 使用 `usize`；
+- `resched` 调用点保持内核态关中断。
+
+## 6. idle 契约
+
+| 契约 | 内容 |
+|---|---|
+| 创建 | OS 创建 pid=0、循环 `wfi`、独立内核栈的 Task；`register_idle_task(cpu_id, task)` 登记 |
+| 存储 | 调度器保存 per-CPU idle 指针；只在内核设置（Q-069） |
+| 选择 | K `Ready` 优先；K `Blocked`/`Running` 下无就绪/接收任务时选 idle；用户调度器空时 `into_kernel` 后选 idle |
+| 队列 | idle 不进就绪/阻塞队列、不贡献优先级 |
+| trap | idle 被中断时上下文保存在 idle 自身 TCB；`trap_entry` 对 K/idle 的 `Ready` 不放入就绪队列 |
+| 栈 | idle 使用 OS 提供的独立内核栈；运行 idle 不清空/覆盖 K |
+
+## 7. K 与 trap 入口契约
+
+| 契约 | 内容 |
+|---|---|
+| K 存储 | per-CPU 内核私有数据；`current_shadow_task() -> *mut ()` 只给 OS trap 入口取指针，不放入 VVAR |
+| 用户态发生的内核态 trap | OS 保存上下文到 K；`CURRENT_TASK=K`、K.pid=U.pid、K `Blocked`、`TrapItem(is_shadow=true)` |
+| 内核态 trap | 保存到当前内核任务；`is_shadow=false`；不使用 K |
+| 用户态中断 | `privilege == 1` 保持未实现 |
+| trap 入口参数 | `trap_type` 0/1/2 与旧 `IN_KERNEL`/`from_user` 的传递方式必须明确；当前只有“trap 后 privilege”不足以区分用户态发生的内核态 trap 与内核态 trap |
+| K 恢复 | K `Ready` 时 `kschedule` 切地址空间，`run_shadow_task` 设 `CURRENT_TASK=U` 后 `K.restore_trap_context()` |
+| 跨核 | 先写结果/Ready，不主动 IPI；目标核由时钟中断唤醒 |
+
+## 8. 接收队列、唤醒与进程选择
+
+| 契约 | 内容 |
+|---|---|
+| VVAR 布局 | 独立 `RECEIVE_QUEUES` 按 pid 索引；容量默认 16；满时插入返回失败；`VvarData` 大小/映射 |
+| 优先级 | 每队列一个优先级字段；发送方按进程约定传入；搬空后重置最低；进程/全局优先级合并各核 |
+| 数据 | 接收方搬运时 `Task::set_wake_data(u64)` 写 TCB；发送方不访问 TCB |
+| 旧 wake | `wake`/`wake_all`/`wake_task` 签名不变；只唤醒同进程用户任务/内核任务 |
+| 跨进程 | 新接收队列接口；不直接 `push_task` 目标进程 |
+| 生命周期 | 队列与进程同生命周期；`process_drop` 前队列为空/无残留引用 |
+
+## 9. 状态、action 与任务选择
+
+- `TaskState` 只暴露 `Ready`/`Running`/`Blocked`/`Exited`；
+- `SchedAction` 表达 `Yield`/`Block(id)`/`JustBlock`/`Exit`；
+- `push_prev_task` 中 `Blocked` 带 `block_queue_id` 时在锁内先降信号量再判断；K/idle 不入队；
+- `kschedule`/`uschedule` 的任务来源只有就绪队列；接收队列由 `uschedule` 第 1 步搬运；
+- 优先级不是 per-CPU；每进程一个综合值，合并各核最高优先级；idle 不贡献。
+
+## 10. 验证分工
+
+### vsched2 负责
+
+- 接口/ABI/vtable/编译期契约；
+- B4 的库内场景走查与外部 OS 测例设计；
+- 影子任务、idle、接收队列、优先级、状态机的内部不变量；
+- 生成物/符号检查。
+
+### async-os 负责
+
+- 真实 trap/用户进程/地址空间/QEMU 上的测试；
+- Task/TrapInfo/Context/Stack/IRQ 的 OS 实现；
+- K/idle 的创建、用户态 vtable、用户调度器；
+- 现有 app 回归与新增 OS 测例。
+
+两边共享场景名和通过标准，但 **不共享提交/计划步骤**。vsched2 的 C 切片不能把 OS 代码改动混入；OS 适配应单独排期，并以某个明确的 vsched2 接口版本为前置。
+
+## 11. 当前未决/风险
+
+1. `trap_entry` 的 `from_user`/旧 `IN_KERNEL` 参数未在 ABI 中定稿；只靠 trap 后 `privilege` 不能区分两类 trap。
+2. 用户态 vtable/Context 还没有实现；`ContextImpl::into_kernel` 在 kernel panic，用户调度器无法进入内核。
+3. `Task` 的 `context_type` 与 OS 内部 `CtxType`（Thread/Interrupt）不是一一对应，需要明确的映射（Coroutine=无 stack ctx，Trap=Interrupt）。
+4. `is_kernel` 目前在 OS 恒为 true；K、idle、用户任务需要可靠区分。
+5. `TrapInfo::handle` 的 async 子服务任务与 TrapInfo 生命周期需要 OS 侧所有权设计；调度器只保证“handle 不阻塞”的契约。
+6. 用户态 `StackHandler`/VVAR 映射大小、接收队列容量（约 70–100 KiB）需要实际映射验证。
+
+## 相关文档
+
+- [async-os 现状](../os-adaptation/current-state.md)
+- [async-os 改动清单](../os-adaptation/required-changes.md)
+- [async-os 测试计划](../os-adaptation/test-plan.md)
+- [B1 路径映射](b1-path-mapping.md)
+- [B2 接口变更表](b2-interface-changes.md)
+- [B3 改动清单](b3-change-inventory.md)
+- [B4 验证方案](b4-validation.md)

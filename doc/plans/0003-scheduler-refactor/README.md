@@ -171,6 +171,12 @@ applies_to:
 - 延期 Q：Q-019、Q-028、Q-047；不阻塞 B 或 C，但 Q-047 会影响删除事件源后的初始化合并。
 - 在 C 切片生成前，本计划保持 `draft`，不更新为 `active`。
 
+## OS 适配（独立工作流）
+
+- OS 仓 `../async-os` 的现状和改动清单见 [async-os 适配分析](../../analysis/os-adaptation/README.md)。
+- vsched2 对 OS 的 vtable/ABI/接口契约见 [OS 契约](../../analysis/scheduler-refactor/os-contract.md)。
+- OS 侧修改（Task/TrapInfo/Context 实现、K/idle、用户态 vtable、接收队列、测试入口）**不进入本计划的 C 切片**；C 切片只处理 vsched2 仓，OS 适配应另立计划并以明确的接口版本为前置。
+
 ## 相关文档
 
 - [设计索引](../../design/README.md)
@@ -179,3 +185,5 @@ applies_to:
 - [通信设计](../../design/communication.md)
 - [问题台账](../../questions.md)
 - [文档整理计划](../../文档整理计划.md)
+- [async-os 适配分析](../../analysis/os-adaptation/README.md)
+- [OS 契约](../../analysis/scheduler-refactor/os-contract.md)

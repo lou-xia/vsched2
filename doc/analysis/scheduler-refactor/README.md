@@ -18,6 +18,7 @@
 | [b3-change-inventory.md](b3-change-inventory.md) | 改动分组、依赖、并行批次、独立编译/验证边界、需评审接口 | concluded |
 | [b4-validation.md](b4-validation.md) | 构建矩阵、分组场景、外部 OS 测例、不能自动验证的部分 | concluded |
 | [q-064-context-restore.md](q-064-context-restore.md) | Q-064：拆分线程/trap 恢复接口的决定与分析 | concluded |
+| [os-contract.md](os-contract.md) | vsched2 对 async-os 的 vtable/ABI/接口契约；与 OS 侧改动分开 | draft |
 
 ## 结论摘要
 
@@ -33,6 +34,8 @@ Q-058–Q-067、Q-069 已全部关闭；C 阶段可按 B3 的依赖生成切片�
 
 ## 相关文档
 
+- [OS 契约](os-contract.md)
+- [async-os 适配分析](../os-adaptation/README.md)
 - [B1：路径映射](b1-path-mapping.md)
 - [B2：接口变更表](b2-interface-changes.md)
 - [B3：改动清单与依赖](b3-change-inventory.md)

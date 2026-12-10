@@ -156,9 +156,13 @@ _避免_：trap_handler、trap 处理函数。
 OS 提供的 trap 详情；调度模块不解释 trap，只交给处理任务。
 _避免_：TrapItem（队列元素）。
 
-**trap_handler**：
-处理 `TrapInfo` 的可调度任务；不是 trap 入口向量。
+**trap_handler**（**服务任务**）：
+消费 trap 队列，处理 `TrapInfo` 的可调度任务；不是 trap 入口向量。
 _避免_：trap 入口。
+
+**子服务任务**：
+`trap_handler` 为耗时、可能阻塞或跨 vspace 的 trap 创建的内核任务；按普通内核任务调度，可以阻塞，可以开中断，完成后唤醒被 trap 任务。
+_避免_：trap_handler、服务任务（两者不是子服务任务）。
 
 **TrapWaitQueue**：
 保存 `TrapInfo` 和可选被 trap 任务的事件源；向调度器提供 trap 处理任务。
@@ -265,13 +269,3 @@ _当前名称_：`run_shadow_task`。
 **`TrapWaitQueue` 的 active/inactive 优先级**：
 旧事件源模型：队列非空时 handler 处于 active 优先级，队列空时变为 inactive。
 _当前设计_：`TrapWaitQueue` 本身不计入优先级；handler 被唤醒后通过就绪队列参与调度。
-
-### trap 与任务
-
-**服务任务**：
-内核中运行 `trap_handler`、消费 trap 队列的处理任务；本项目中的“服务任务”指这一类任务本身，不是它创建的任务。
-_避免_：把 `trap_handler` 创建的任务也叫服务任务。
-
-**子服务任务**：
-`trap_handler` 为耗时、可能阻塞或跨 vspace 的 trap 创建的内核任务；按普通内核任务调度，可以阻塞，完成后唤醒被 trap 任务。
-_避免_：handler、服务任务（两者不是子服务任务）。

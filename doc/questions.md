@@ -127,7 +127,6 @@
 | Q-053 | P2 | 此次重构是否完全实现调度器无锁化？ | 设计 | 无锁化/修改面 | 在 Q-049/Q-050/Q-051/Q-052 当前选型下，暂不实现而不出现问题 | — | [分析·锁](analysis/reentrancy/locks.md)、[分析·同核](analysis/reentrancy/same-core-sync.md) | decided |
 | Q-054 | P2 | 此次重构是否需要修改多步状态更新？ | 设计 | 多步更新/同步 | 在 Q-049/Q-050/Q-051/Q-052 当前选型下，暂不修改而不出现问题 | — | [分析·同核](analysis/reentrancy/same-core-sync.md)、[分析·锁](analysis/reentrancy/locks.md) | decided |
 | Q-057 | P2 | `TrapWaitQueue` 满时如何处理？是丢弃、阻塞还是 panic？ | 设计 | trap/队列容量 | 先 panic | — | [设计·trap](design/trap.md)、[trap_wait_queue.rs:105](../src/schedule/trap_wait_queue.rs#L105) | decided |
-| Q-068 | P2 | 多核唤醒/IPI 与 idle 休眠握手采用什么具体策略？ | 实现 | 多核/唤醒 | 决定使用时钟中断：不主动 IPI；目标核心即使处于 idle，也会被时钟中断唤醒并检查是否有可运行任务 | — | [idle·休眠与唤醒](design/concurrency-and-idle.md#idlecpu-没有工作时做什么)、[trap](design/trap.md) | decided |
 | Q-021 | P3 | 内核态服务任务（`trap_handler`、异常处理等）是否也关闭中断以优化性能？ | 设计 | 中断/性能 | 服务任务（`trap_handler` 等）关中断；`trap_handler` 创建的子服务任务不属于服务任务，按普通内核任务处理 | — | [设计·通信](design/communication.md)、[术语表](../GLOSSARY.md) | decided |
 | Q-034 | P3 | 事件源是否需要动态创建？生命周期由谁管理？ | 设计 | 事件源生命周期 | 事件源删除；动态创建不再需要 | — | [0003 计划](plans/0003-scheduler-refactor/README.md) | dropped |
 | Q-037 | P3 | 调度器 `sources` 是否需要活跃标志？ | 设计 | 调度查询/性能 | `sources` 删除；活跃标志不再需要 | — | [0003 计划](plans/0003-scheduler-refactor/README.md) | dropped |

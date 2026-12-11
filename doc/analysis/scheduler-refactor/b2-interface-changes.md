@@ -10,7 +10,7 @@ applies_to:
 
 # B2：接口变更表
 
-> 本文是 C 阶段实施前的**评审提案**，不是已经批准的决定。Q-058–Q-067、Q-069–Q-070 已全部关闭；Q-066/Q-067 只涉及时序/并发边界，不新增接口。其余带“待确认”的项在改代码前需要逐项确认。
+> 本文是 C 阶段实施前的**评审提案**，不是已经批准的决定。Q-058–Q-067、Q-069–Q-071 已全部关闭；Q-066/Q-067 只涉及时序/并发边界，不新增接口。其余带“待确认”的项在改代码前需要逐项确认。
 
 ## 问题与方法
 
@@ -81,8 +81,8 @@ applies_to:
 
 | 编号 | 旧 | 新 | 理由 | 受影响 OS 代码 | 级别 |
 |---|---|---|---|---|---|
-| E-01 | `Scheduler.sources: RwLock<Vec<EventSourceEntry, EVENT_SORCE_NUM>>` | 删除 `sources` 数组；`Scheduler` 保留 `ReadyQueue` 和 per-CPU `TrapWaitQueue` | D-003：通信队列外移，调度器不再查询事件源；trap 队列仍是调度器内部结构 | 无直接 OS 接口；初始化/`user_init` 受影响 | 删除/结构 |
-| E-02 | `schedule::event_source::{EventSource, EventSourceVtable}` | 删除模块；`ReadyQueue` 直接作为 `Scheduler` 字段和内部接口；`TrapWaitQueue` 保留为直接字段 | 事件源数组删除，但 trap 队列仍是调度器内部结构 | 无 | 删除 |
+| E-01 | `Scheduler.sources: RwLock<Vec<EventSourceEntry, EVENT_SORCE_NUM>>` | 删除 `sources` 数组；`Scheduler` 只保留 `ReadyQueue`；per-CPU `TrapWaitQueue` 移到内核私有状态 | D-003：通信队列外移；trap 队列是内核 per-CPU 资源，不属于每进程 Scheduler（Q-071） | 无直接 OS 接口；初始化/`user_init` 受影响 | 删除/结构 |
+| E-02 | `schedule::event_source::{EventSource, EventSourceVtable}` | 删除模块；`ReadyQueue` 直接作为 `Scheduler` 字段和内部接口；`TrapWaitQueue` 移出 `Scheduler`，成为内核私有 per-CPU 状态 | 事件源数组删除；trap 队列不再属于 Scheduler（Q-071） | 无 | 删除 |
 | E-03 | `ReadyQueue` 实现 `EventSource`，通过 vtable 调用 | 直接方法：`push_task`/`pop_task`/`hightest_priority`；去掉用户态 vtable 地址翻译 | 事件源删除后不再需要跨特权级函数指针 | 无 | 结构 |
 | E-04 | `TrapWaitQueue` 是事件源；`TrapItem = (TrapInfo, Option<Task>)`；共享 `idle_handlers` | per-CPU 队列；`TrapItem { trap_info, task, is_shadow }`；每 CPU 一个 handler；队列满 panic | A4/Q-057/Q-061/Q-070 | `register_trap_handler`、`push_trap` 调用点 | 结构 |
 | E-05 | `Scheduler::push_trap(trap_info, task, cpuid)` | 增加 `is_shadow`；不再更新事件源优先级，改为唤醒对应 handler；`trap_entry` 不再调用 `push_prev_task`，中断任务在入队后直接放入就绪队列 | trap 队列不计入优先级；Q-059 | `trap_entry` 调用点 | 签名/语义 |
@@ -150,7 +150,7 @@ applies_to:
 
 - 真正会改变 OS 代码的接口有 5 组：`Task`（T-01/T-02/T-03/T-07/T-08）、`Context`（C-01/C-02）、`TrapInfo`（R-01/R-03/R-05/R-06）、`Irq`（I-01/I-02）、初始化/唤醒 API（N-01–N-06、E-06/E-07）。
 - 内部结构变更集中在事件源删除、trap 队列重写、接收队列新增、per-CPU 栈池；它们本身不改 OS 签名，但会改变调用顺序和初始化时机。
-- Q-058–Q-067、Q-069–Q-070 已全部关闭：K 通过 `current_shadow_task()` 获取；`trap_entry` 不再调用 `push_prev_task`；`Task` 恢复接口拆分；发送方优先级来源由进程约定；handler 由 OS 创建并登记；idle 由 OS 登记、调度器管理；接收队列布局已定。
+- Q-058–Q-067、Q-069–Q-071 已全部关闭：K 通过 `current_shadow_task()` 获取；`trap_entry` 不再调用 `push_prev_task`；`Task` 恢复接口拆分；发送方优先级来源由进程约定；handler 由 OS 创建并登记；idle 由 OS 登记、调度器管理；接收队列布局已定。
 - `design/` 已按用户确认标为 `decided`。
 
 ## 相关文档

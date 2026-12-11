@@ -49,7 +49,7 @@ handler（每 CPU 一个，不阻塞）
   └── 完成后唤醒原任务（K -> Ready；普通内核任务 -> 入队）
 ```
 
-- **队列**：每个 CPU 一条 `TrapWaitQueue`；队列条目为 `TrapInfo`、可选任务指针和 `is_shadow`。
+- **队列**：每个 CPU 一条 `TrapWaitQueue`，位于内核私有 per-CPU 状态，不属于 `Scheduler`；队列条目为 `TrapInfo`、可选任务指针和 `is_shadow`（Q-071）。
   - `is_shadow`：用户态发生的内核态 trap 创建/取得 K 时置 `true`，普通内核任务置 `false`。`privilege == 1` 的用户态中断不在本轮范围。用于 handler 的判断逻辑。
 - **K 的取得**：OS 实现的用户态发生的内核态 trap 入口通过 `current_shadow_task()` 取得当前 CPU 的 K 并保存 trap 上下文；K 在内核私有数据中，用户态不可访问（Q-058）。
 - **handler**：每个 CPU 一个，OS 在内核初始化时创建；OS 调用 `register_trap_handler(cpu_id, task) -> bool` 把它交给调度器，调度器校验唯一并阻塞到对应 trap 队列；循环从 `TrapWaitQueue` 取 TrapInfo；不阻塞；数量固定为 `CPU_NUM`，之后不再创建。`TrapInfo::new_handler` 删除（Q-070）。

@@ -8,7 +8,7 @@
 - `leaning`：有倾向，未拍板。
 - `decided`：已决定；`详见` 指向 decision/design。
 - `dropped`：考虑过并放弃；保留，记录负结论。
-- 当前阶段：阶段 B 差异分析完成，设计文档已标 `decided`；Q-019、Q-058–Q-067、Q-069–Q-070 已全部关闭，C0 切片待评审。
+- 当前阶段：阶段 B 差异分析完成，设计文档已标 `decided`；Q-019、Q-058–Q-067、Q-069–Q-071 已全部关闭，C0 切片待评审。
 - 优先级：`P0` 不解决就无法写当前切片的 design/plan；`P1` 当前切片可绕过、但下一片前必须解决；`P2` 重构完成前；`P3` 清理/以后。
 - 排序：`## Open`（open/leaning）按主题分节，每个主题内先 `P0 → P3`、同优先级按 `Q-ID` 升序；`## Closed`（decided/dropped）是单表，不按主题分节，整表先 `P0 → P3`、再按 `Q-ID` 升序。
 - P0 速查：暂无。
@@ -112,6 +112,7 @@
 | Q-067 | P1 | 接收队列参与进程选择后，如何保证搬运、提前唤醒、摘要重置及空队列重查衔接完整？ | 设计 | 接收队列/CPU 进展 | `uschedule` 从第 1 步逐项搬运接收队列任务；从 `kschedule` 进入也走第 1 步，不再跳过搬运；按任务状态设置 Ready/Yield，再重置接收队列优先级 | — | [idle·空闲判断](design/concurrency-and-idle.md#什么时候可以空闲)、[通信·一对一](design/communication.md#接收方无批处理要求一对一) | decided |
 | Q-069 | P1 | idle 任务只在内核设置，还是同时在内核与用户进程中设置？ | 设计 | idle/初始化/开销 | 仅在内核设置：每个 CPU 一个内核 idle 任务；用户态中断处理复杂，且每个进程每 CPU 创建 idle 任务开销过大；用户进程不设 idle | — | [设计·同步中断与 idle](design/concurrency-and-idle.md)、[D-006](decisions/0006-idle-task-ownership.md)、[Q-063](questions.md) | decided |
 | Q-070 | P1 | handler 的初始化是否统一为 OS 创建、调度器登记？ | 接口 | trap/初始化/OS 适配 | OS 创建每 CPU 一个 handler，调用 `register_trap_handler(cpu_id, task) -> bool` 登记；删除 `TrapInfo::new_handler`；调度器校验每 CPU 唯一，并把 handler 阻塞到对应 trap 队列；重复/非法登记返回 `false`；登记必须发生在任何 trap 入队前 | — | [设计·trap](design/trap.md)、[B2](analysis/scheduler-refactor/b2-interface-changes.md)、[C0](plans/0003-scheduler-refactor/c0-slices.md) | decided |
+| Q-071 | P1 | `TrapWaitQueue` 是否从 `Scheduler` 移出，放到内核私有 per-CPU 状态？ | 结构 | trap/队列/作用域 | 移出：`TrapWaitQueue` 是 per-CPU 内核资源，不属于每进程的 `Scheduler`；`Scheduler` 只保留就绪队列和本域任务选择；trap 入口/handler 从内核私有 per-CPU 状态取得队列 | — | [设计·trap](design/trap.md)、[B2](analysis/scheduler-refactor/b2-interface-changes.md)、[C0](plans/0003-scheduler-refactor/c0-slices.md) | decided |
 | Q-002 | P2 | “事件源”接口是否改名？改成什么？ | 接口 | 接口/OS 适配 | 事件源已删除；旧问题关闭 | — | [0003 计划](plans/0003-scheduler-refactor/README.md) | dropped |
 | Q-004 | P2 | 删除 `TrapInfo::new_handler` / `IdleHandler` 后，trap 处理任务和 `SCHEDULER_WAIT_CONTEXT` 如何创建？ | 接口 | trap/初始化 | `new_handler` 的 handler 创建由 Q-070 取代并删除；`IdleHandler` 的结论保留 | — | [0003 计划](plans/0003-scheduler-refactor/README.md)、[Q-070](questions.md) | decided |
 | Q-017 | P2 | 多核唤醒/IPI 策略：恢复主动 IPI，还是只靠时钟中断？ | 实现 | 多核/唤醒 | 不主动 IPI；休眠核心由时钟中断唤醒 | — | [scheduler.rs:373](../src/schedule/scheduler.rs#L373)、[Q-050](questions.md) | decided |

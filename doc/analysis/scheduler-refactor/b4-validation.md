@@ -61,7 +61,7 @@ applies_to:
 | 场景 | 步骤 | 期望 | 方式 |
 |---|---|---|---|
 | 就绪队列直接调度 | 放入两个不同优先级任务，`pop_task` | 取最高优先级；同优先级 FIFO | 走查 + 外部测例 |
-| 保留 trap 队列 | 检查 `Scheduler` 字段 | 删除 `sources` 数组，但保留 `ReadyQueue` 和 per-CPU `TrapWaitQueue` | 编译 + 走查 |
+| 移出 trap 队列 | 检查 `Scheduler` 字段 | 删除 `sources` 数组；`Scheduler` 只保留 `ReadyQueue`；per-CPU `TrapWaitQueue` 位于内核私有状态 | 编译 + 走查 |
 | trap handler 唤醒 | trap 入队后 handler 被放入就绪队列 | 调度器只从就绪队列取任务，不查询事件源数组 | 走查 |
 | 用户初始化 | 调用 `user_init` | 不再初始化 `sources`；无空指针 vtable | 编译 + 走查 |
 

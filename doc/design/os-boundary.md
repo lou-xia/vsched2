@@ -4,7 +4,7 @@ status: draft
 
 # 调度模块与 OS 的边界
 
-本文记录目标设计的职责划分。这里的调度模块指整个 vsched2；`Scheduler` 指维护就绪队列、trap 等待队列并选择本域任务的组件，`ReadyQueue` 只负责就绪任务。函数签名、ABI、vtable 和验证项以 [OS 契约](../analysis/scheduler-refactor/os-contract.md) 为准；本文只写职责、边界和适配检查。
+本文记录目标设计的职责划分。这里的调度模块指整个 vsched2；`Scheduler` 只指维护就绪队列和选择本域任务的组件。`TrapWaitQueue` 属于内核私有 per-CPU 状态，不是 `Scheduler` 的成员。函数签名、ABI、vtable 和验证项以 [OS 契约](../analysis/scheduler-refactor/os-contract.md) 为准；本文只写职责、边界和适配检查。
 
 ## OS 提供什么，调度模块负责什么
 
@@ -17,7 +17,7 @@ status: draft
 | handler | 每 CPU 创建一个 handler，并通过 `register_trap_handler` 登记；通过 `TrapInfo::handle` 提供处理逻辑及子服务任务创建 | 提供handler中执行的逻辑代码，校验登记唯一，将 handler 关联到对应 trap 队列，负责阻塞、唤醒和任务选择 |
 | idle | 每 CPU 使用调度模块提供的 idle 入口创建 pid=0、有独立内核栈的 idle 任务，通过 `register_idle_task` 登记 | 提供 idle 入口逻辑（循环 `wfi`），按 CPU 保存、选择和恢复 idle；不放入普通就绪/阻塞队列，不计入优先级 |
 | 中断与 CPU 唤醒 | 实现 `Irq`、CPU 标识、时钟中断和平台等待操作；保证休眠期间仍可定时唤醒 | 确定临界区和恢复时机；本轮不主动发送 IPI，K 所属的 CPU 在后续时钟中断中检查并恢复 |
-| 共享与私有数据 | 建立 vDSO/VVAR 映射和权限并加载，分别初始化用户/内核 vtable，保证映射大小足够 | VVAR 承载接收队列和优先级摘要；K、内核调度器及内核栈池留在内核私有数据中 |
+| 共享与私有数据 | 建立 vDSO/VVAR 映射和权限并加载，分别初始化用户/内核 vtable，保证映射大小足够 | VVAR 承载接收队列和优先级摘要；K、内核调度器、`TrapWaitQueue` 及内核栈池留在内核私有数据中 |
 | 初始化与销毁 | 创建进程资源、映射共享区域、注册适配实现，保证资源有效 | 初始化/清理本进程和 per-CPU 调度数据，按接口交接引用 |
 
 `trap_handler`：只在初始化时创建，percpu，运行中不再动态增加；只能在等待 trap 队列时阻塞。简单 trap 可直接处理；耗时、可能阻塞或跨地址空间的处理必须交给**子服务任务**。子服务任务从创建起属于目标地址空间，允许阻塞和被中断，但不在任务内部切换地址空间；任务选择阶段不处理业务。

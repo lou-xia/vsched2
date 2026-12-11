@@ -12,7 +12,7 @@ applies_to:
 
 > 基线：tag `stage-a-design-closed`（commit `5a8c4f4`）。本文把 A 阶段设计中的入口/出口逐条映射到现行代码，只记录差异，不给出实施步骤；接口细节见 [B2](b2-interface-changes.md)，改动分组见 [B3](b3-change-inventory.md)，验证见 [B4](b4-validation.md)。
 >
-> 2026-12-08 更新：Q-058–Q-067、Q-069–Q-070 已全部关闭；Q-059 的设计修改在 commit `841d97a`，相关路径已按新设计更新。
+> 2026-12-08 更新：Q-058–Q-067、Q-069–Q-071 已全部关闭；Q-059 的设计修改在 commit `841d97a`，相关路径已按新设计更新。
 
 ## 问题与方法
 
@@ -172,9 +172,9 @@ applies_to:
 | 项 | 内容 |
 |---|---|
 | 现行实现 | `Scheduler` 持 `sources: RwLock<Vec<EventSourceEntry, EVENT_SORCE_NUM>>`，就绪队列和 trap 队列都作为事件源注册；`init_sources` 为用户态 vtable 做地址翻译；`pop_task` 遍历事件源。[scheduler.rs:52](../../../src/schedule/scheduler.rs#L52)、[scheduler.rs:102](../../../src/schedule/scheduler.rs#L102)、[event_source.rs:119](../../../src/schedule/event_source.rs#L119) |
-| 目标设计 | 删除事件源 `sources` 数组；`Scheduler` 仍保留 `ReadyQueue` 和 per-CPU `TrapWaitQueue`；trap 队列不再计入优先级，handler 唤醒后进入就绪队列；通信队列在调度器外部。[communication.md:88](../../design/communication.md)、[trap.md:102](../../design/trap.md) |
+| 目标设计 | 删除事件源 `sources` 数组；`Scheduler` 只保留 `ReadyQueue`；per-CPU `TrapWaitQueue` 移到内核私有状态；trap 队列不再计入优先级，handler 唤醒后进入就绪队列；通信队列在调度器外部。[communication.md:88](../../design/communication.md)、[trap.md:102](../../design/trap.md) |
 | 差异 | `冲突`。`sources`、`EventSource`、`EVENT_SORCE_NUM`、`init_sources`、用户态 vtable 地址翻译都要删除或改写。 |
-| 受影响接口 | `Scheduler`、`ReadyQueue`、`TrapWaitQueue`、`user_init`、`EventSource`。 |
+| 受影响接口 | `Scheduler`、`ReadyQueue`、`TrapWaitQueue`（内核私有 per-CPU）、`user_init`、`EventSource`。 |
 
 ### P-15 接收队列
 
@@ -249,7 +249,7 @@ applies_to:
 
 - 目标设计的主干路径中，`thread_entry` 和 `run_task` 的协程部分最接近现状；`kschedule`/`uschedule`/`run_shadow_task`/用户 trap 入口/接收队列基本缺失。
 - 仍有两处属于“顺序或所有权冲突”，不能按现状改名实现：内核替用户选任务（O-04）、事件源/trap 队列接入（P-14）。同步 trap 的入队顺序（O-01）已由 Q-059 的 `trap_entry` 修改解决。
-- Q-058–Q-067、Q-069–Q-070 已全部关闭；`Task` 恢复接口拆分为 `restore_thread_context`/`restore_trap_context`，新增 `context_type`，删除 `into_user_context`；Q-066/Q-067 由 K 完成与接收队列搬运时序覆盖，不新增接口。
+- Q-058–Q-067、Q-069–Q-071 已全部关闭；`Task` 恢复接口拆分为 `restore_thread_context`/`restore_trap_context`，新增 `context_type`，删除 `into_user_context`；Q-066/Q-067 由 K 完成与接收队列搬运时序覆盖，不新增接口。
 - 所有 `design/` 文档已按用户确认标为 `decided`；`decided` 表示目标已批准，剩余 P1 项在对应 C 切片前关闭。
 
 ## 相关文档

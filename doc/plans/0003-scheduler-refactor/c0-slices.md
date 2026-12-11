@@ -66,7 +66,7 @@ applies_to:
 ## C3：删除事件源，保留 `TrapWaitQueue`
 
 - **覆盖**：B3 G3；B2 E-01–E-05（`push_trap` 的 `is_shadow` 行为可随 C6/C7 落地）。
-- **目标**：删除 `Scheduler.sources` 和 `schedule::event_source`；`ReadyQueue` 直接作为 `Scheduler` 字段/内部接口，去掉 vtable；`TrapWaitQueue` 保留为 per-CPU 直接字段。
+- **目标**：删除 `Scheduler.sources` 和 `schedule::event_source`；`ReadyQueue` 直接作为 `Scheduler` 字段/内部接口，去掉 vtable；`TrapWaitQueue` 从 `Scheduler` 移入内核私有 per-CPU 状态。
 - **不涉及**：接收队列（C5）；K/trap 入口（C6）；handler 重写（C7）。
 - **接口影响**：无 OS 签名变化；`user_init` 的事件源初始化受影响（后续 C10 收尾）。
 - **代码锚点**：`src/schedule/scheduler.rs`、`src/schedule/event_source.rs`、`src/schedule/ready_queue.rs`。

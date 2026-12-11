@@ -12,19 +12,19 @@ status: draft
 |---|---|---|
 | 任务 | 实现本域 `Task` 和具体 TCB，提供创建、释放及业务入口 | 按状态和 action 交接任务，维护就绪/阻塞队列并选择任务 |
 | 上下文与栈 | 实现线程/trap 上下文的保存与恢复，提供栈分配/释放操作 | 按上下文类型选择恢复路径，管理 per-CPU 栈池、当前栈及执行权交接 |
-| 地址空间与特权级 | 建立页表和权限，加载 vDSO，提供切换与用户入口/返回操作 | 在内核选择进程或地址空间；进入用户态后，由用户调度器选择具体任务 |
-| trap | 提供硬件入口和最小分类；用户现场保存到 K，内核现场保存到当前内核任务；构造 `TrapInfo` 并实现业务处理 | 衔接 `trap_entry`、请求入队及 handler 唤醒；管理 K 的状态和恢复 |
-| handler | 每 CPU 创建一个 handler，并通过 `register_trap_handler` 登记；通过 `TrapInfo::handle` 提供处理逻辑及子服务任务创建 | 校验登记唯一，将 handler 关联到对应 trap 队列，负责阻塞、唤醒和任务选择 |
-| idle | 每 CPU 创建 pid=0、有独立内核栈的 idle 任务，提供 `wfi` 等等待逻辑，通过 `register_idle_task` 登记 | 按 CPU 保存、选择和恢复 idle；不放入普通就绪/阻塞队列，不计入优先级 |
+| 地址空间与特权级 | 建立页表和权限，提供切换与用户入口/返回操作 | 在内核选择进程或地址空间；进入用户态后，由用户调度器选择具体任务 |
+| trap | 提供硬件入口和最小分类；用户现场保存到 K，内核现场保存到当前内核任务；根据构造的 `TrapInfo` 实现业务处理 | 衔接 `trap_entry`、构造 `TrapInfo` 并入队、 handler 唤醒；提供获取 K 的接口，管理 K 的状态和恢复 |
+| handler | 每 CPU 创建一个 handler，并通过 `register_trap_handler` 登记；通过 `TrapInfo::handle` 提供处理逻辑及子服务任务创建 | 提供handler中执行的逻辑代码，校验登记唯一，将 handler 关联到对应 trap 队列，负责阻塞、唤醒和任务选择 |
+| idle | 每 CPU 创建 pid=0、有独立内核栈的 idle 任务，通过 `register_idle_task` 登记 | 提供idle中执行的逻辑代码（循环 `wfi` ），按 CPU 保存、选择和恢复 idle；不放入普通就绪/阻塞队列，不计入优先级 |
 | 中断与 CPU 唤醒 | 实现 `Irq`、CPU 标识、时钟中断和平台等待操作；保证休眠期间仍可定时唤醒 | 确定临界区和恢复时机；本轮不主动发送 IPI，K 完成后由原核在后续时钟中断检查恢复 |
-| 共享与私有数据 | 建立 vDSO/VVAR 映射和权限，分别初始化用户/内核 vtable，保证映射大小足够 | VVAR 承载接收队列和优先级摘要；K、内核调度器及内核栈池留在内核私有数据中 |
+| 共享与私有数据 | 建立 vDSO/VVAR 映射和权限并加载，分别初始化用户/内核 vtable，保证映射大小足够 | VVAR 承载接收队列和优先级摘要；K、内核调度器及内核栈池留在内核私有数据中 |
 | 初始化与销毁 | 创建进程资源、映射共享区域、注册适配实现，保证资源有效 | 初始化/清理本进程和 per-CPU 调度数据，按接口交接引用 |
 
 `trap_handler`：只在初始化时创建，percpu，运行中不再动态增加；只能在等待 trap 队列时阻塞。简单 trap 可直接处理；耗时、可能阻塞或跨地址空间的处理必须交给**子服务任务**。子服务任务从创建起属于目标地址空间，允许阻塞和被中断，但不在任务内部切换地址空间；任务选择阶段不处理业务。
 
-上下文恢复按 `Task::context_type()` 选择 `restore_thread_context()` 或 `restore_trap_context()`；调用前，调度模块准备好地址空间、`CURRENT_TASK` 和当前栈。`Context::into_user(ustack)` 进入 `uschedule` 第 1 步，先搬运接收通知，再选择用户任务；K 恢复走 `run_shadow_task`，不经过这条新选任务的路径。`Context::into_user_context` 删除。
+上下文恢复按 `Task::context_type()` 选择 `poll()`、 `restore_thread_context()` 或 `restore_trap_context()`；调用前，调度模块准备好地址空间、`CURRENT_TASK` 和当前栈。K 恢复走 `run_shadow_task`，内部调用 `restore_trap_context()`。`Context::into_user_context` 删除。
 
-> TODO：这部分接口名称待定，大致思路如上。另外，对于`restore_trap_context`，由于有影子任务机制，这个接口是否还有意义？是否只对内核任务才有用？
+`Context::into_user(ustack)` 进入 `uschedule` 第 1 步，先搬运接收通知，再选择用户任务；
 
 **I-01**：调度模块通过接口访问本域任务，不依赖具体 OS 的 TCB 布局；内核不替用户调度器选择用户任务。
 

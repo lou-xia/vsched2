@@ -52,7 +52,7 @@ applies_to:
 | 编号 | 旧 | 新 | 理由 | 受影响 OS 代码 | 级别 |
 |---|---|---|---|---|---|
 | R-01 | `from_task(task)`：从被 trap 的任务取 trap 信息 | 不变：传入的总是 trap 上下文的内核态任务；K 与内核态被 trap 的任务同属这一类，不需要为 K 专门改语义 | K 的上下文就是 trap 上下文；不需要区分“K 特殊语义” | `TrapInfo` 实现；OS trap 入口需要取得 K | 语义不变；Q-058 已关闭 |
-| R-02 | `handle(&self, task: Option<*const ()>)`：处理 trap | 语义不变：不耗时/不阻塞且同 vspace 时内联；耗时、阻塞或跨 vspace 时创建一条只处理该 TrapInfo 的任务 | Q-033/Q-024；任务类型见下方说明 | `TrapInfo` 实现 | 语义 |
+| R-02 | `handle(&self, task: Option<*const ()>)`：处理 trap | 新增不阻塞的要求，并增加对创建子服务任务的判断：内联与不耗时/不阻塞且同 vspace 时内联；耗时、阻塞或跨 vspace 时创建一条只处理该 TrapInfo 的任务 | Q-033/Q-024；任务类型见下方说明 | `TrapInfo` 实现 | 语义 |
 | R-03 | `new_handler(scheduler)`：创建 trap 处理任务；池空时也会调用 | 只在启动阶段为每个 CPU 创建一个 handler；handler 循环从 `TrapWaitQueue` 取 TrapInfo，处理 TrapInfo 时不阻塞；之后不再创建 handler | Q-061：固定 handler 数量，去掉动态创建路径 | OS 的 `new_handler` 实现；初始化调用点 | 语义；Q-061 已关闭 |
 | R-04 | `dealloc()`：每个 `from_task` 创建的实例调用一次 | 不变 | 生命周期由调度模块管理 | `TrapInfo` 实现 | 语义 |
 | R-05 | 没有供 OS trap 入口取得 K 的接口 | 新增只读 API（暂定 `current_shadow_task() -> *mut ()`），返回当前 CPU 的 K；不放入 VVAR，不对用户态开放 | Q-058：OS 必须在调用 `trap_entry` 前把上下文保存到 K | OS trap 入口 | 新增 |

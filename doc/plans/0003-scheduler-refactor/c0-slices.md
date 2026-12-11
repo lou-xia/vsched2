@@ -25,7 +25,7 @@ applies_to:
 | C4 | G4 | per-CPU 用户栈池，删除跨 CPU 检查 | C0 | C1、C2、C3 | — |
 | C5 | G5 | 接收队列与跨进程唤醒 | C2、C3 | C6 | S4 |
 | C6 | G6 | 影子任务 K 与 trap 入口 | C1、C2、C3 | C5 | S2 |
-| C7 | G7 | startup handler 与子服务任务 | C3、C6 | C5 | S2 |
+| C7 | G7 | handler 与子服务任务 | C3、C6 | C5 | S2 |
 | C8 | G8 | `kschedule`/`uschedule`、优先级、`Context`/汇编 | C2–C7 | 无 | S5 |
 | C9 | G9 | idle 登记与选择 | C8 | C10 | S3 |
 | C10 | G10 | 初始化与进程生命周期收尾 | C1–C9 | C9 | S6 |
@@ -75,10 +75,10 @@ applies_to:
 - **完成标准**：`sources`/`event_source` 删除；`ReadyQueue` 无 vtable；`TrapWaitQueue` 未被误删。
 - **回滚/降级**：回退事件源删除；不保留“半删除”的 vtable 分支。
 
-## C4：per-CPU 用户栈池
+## C4：per-CPU 栈池
 
 - **覆盖**：B3 G4；B2 S-01–S-03；S-04 仍延期。
-- **目标**：用户栈池按 CPU 隔离；`set_current_stack` 删除跨 CPU 检查；`take_current_stack`/`into_user` 按当前 CPU 取栈；保留调度模块对用户态 `StackHandler` 的访问。
+- **目标**：栈池按 CPU 隔离；`set_current_stack` 删除跨 CPU 检查；`take_current_stack`/`into_user` 按当前 CPU 取栈；保留调度模块对用户态 `StackHandler` 的访问。
 - **不涉及**：内核栈池（S-04）；`Context` 重写（C8）。
 - **接口影响**：无 OS 签名；`Context::into_user(ustack)` 签名不变，但 ustack 来源按 per-CPU。
 - **代码锚点**：`src/current.rs`、`src/stack/handler.rs`、`src/api.rs`。
@@ -106,7 +106,7 @@ applies_to:
 
 - **覆盖**：B3 G6；B2 R-05、T-04/T-05。
 - **目标**：per-CPU K；`current_shadow_task()` 只读接口；用户态发生的内核态 trap 保存到 K；`run_shadow_task`；K 的地址空间切换；`IN_KERNEL` 先读更新前值再分支、分支后置 true；K 跨核完成由时钟中断唤醒（Q-066）。
-- **不涉及**：startup handler/子服务任务（C7）；`kschedule`/`uschedule` 主体（C8）。
+- **不涉及**：handler/子服务任务（C7）；`kschedule`/`uschedule` 主体（C8）。
 - **接口影响**：
   - 新增 `current_shadow_task() -> *mut ()`；理由：OS trap 入口需要取得 K，不能走 VVAR；
   - `trap_entry` 读取更新前 `IN_KERNEL`；理由：区分用户态发生的内核态 trap 与内核态 trap；
@@ -117,12 +117,12 @@ applies_to:
 - **完成标准**：K per-CPU 唯一；用户态发生的内核态 trap 不保存到 U；K Ready 恢复路径明确；接口非空。
 - **回滚/降级**：回退 K 路径；保留旧 trap 入口作为临时降级，不能混用 `is_shadow`。
 
-## C7：startup handler 与子服务任务
+## C7：handler 与子服务任务
 
 - **覆盖**：B3 G7；B2 E-04/E-05、R-02/R-03/R-06。
-- **目标**：每 CPU 启动时创建一个 startup handler；handler 循环取 `TrapItem`、不阻塞；耗时/阻塞/跨 vspace 由 `TrapInfo::handle` 创建只处理一条 TrapInfo 的子服务任务；子服务任务不访问 `TrapWaitQueue`、可阻塞/切 vspace；队列满 panic。
+- **目标**：每 CPU 启动时创建一个 handler；handler 循环取 `TrapItem`、不阻塞；耗时/阻塞/跨 vspace 由 `TrapInfo::handle` 创建只处理一条 TrapInfo 的子服务任务；子服务任务不访问 `TrapWaitQueue`、可阻塞/中断；试图插入已满队列时 panic。
 - **不涉及**：K 创建（C6）；调度循环（C8）。
-- **接口影响**：`new_handler` 只在启动阶段调用；`handle` 不阻塞；`TrapItem` 含 `is_shadow`；理由：固定 handler 数量，避免动态创建/队列卡住。
+- **接口影响**：`new_handler` 只在启动阶段调用；`handle` 不阻塞，且增加阻塞/耗时/跨地址空间时创建子服务任务的语义；`TrapItem` 含 `is_shadow`；理由：固定 handler 数量，避免动态创建/队列卡住。
 - **代码锚点**：`src/schedule/trap_wait_queue.rs`、`src/interface.rs`、`src/main_loop.rs`。
 - **文档更新**：`design/trap.md`、B2、OS 契约的 TrapInfo 节。
 - **验证**：handler 队列空/非空；简单 trap 内联；阻塞/跨 vspace 子服务任务；handler 数量 = CPU 数。

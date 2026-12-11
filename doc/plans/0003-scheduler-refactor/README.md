@@ -195,5 +195,6 @@ applies_to:
 - [问题台账](../../questions.md)
 - [文档整理计划](../../文档整理计划.md)
 - [C0 切片清单](c0-slices.md)
+- [跨仓协作协议](sync-protocol.md)
 - [async-os 适配分析](../../../../async-os/docs/analysis/os-adaptation/README.md)
 - [OS 契约](../../analysis/scheduler-refactor/os-contract.md)

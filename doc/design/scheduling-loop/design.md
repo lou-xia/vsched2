@@ -204,11 +204,11 @@ applies_to:
 
 **职责**：启动 handler 循环从 `TrapWaitQueue` 取 `TrapInfo`；简单 trap 直接处理；耗时、可能阻塞或目标 vspace 不同时创建子服务任务；完成后把被 trap 任务（可能为 K）置 `Ready`。
 
-启动 handler 在**内核初始化时由 `TrapInfo::new_handler` 为每个 CPU 创建一个**，数量固定为 `CPU_NUM`；之后不再创建新 handler，也不在 TrapInfo 处理中阻塞（Q-061）。
+启动 handler 由 OS 在**内核初始化时创建**，通过 `register_trap_handler(cpu_id, task)` 交给调度器；调度器校验每 CPU 唯一并把它阻塞到对应 trap 队列。数量固定为 `CPU_NUM`；之后不再创建新 handler，也不在 TrapInfo 处理中阻塞（Q-061/Q-070）。
 
 **时序**：
 
-1. 内核初始化时为每个 CPU 创建一个启动 handler，进入“等待 trap 队列”的循环；
+1. OS 初始化时为每个 CPU 创建并登记一个启动 handler，handler 进入“等待 trap 队列”的循环；
 2. 从 `TrapWaitQueue` 取得一条 TrapInfo 和原任务：
    1. 未取到：阻塞等待队列；唤醒后返回第 2 步；
    2. 取到：继续；
@@ -230,7 +230,7 @@ applies_to:
 - 可以阻塞、可以切换 vspace，不受启动 handler 的“不阻塞/不切 vspace”限制；
 - 完成后唤醒原任务并释放自己。
 
-启动 handler 数量固定为 `CPU_NUM`；之后新建的只有子服务任务，不新建 handler（Q-061）。
+启动 handler 数量固定为 `CPU_NUM`；之后新建的只有子服务任务，不新建 handler（Q-061/Q-070）。
 
 有关trap处理的更多内容见[trap.md](../trap.md)。
 

@@ -52,7 +52,7 @@ trap 入口
 - **队列**：每个 CPU 一条 `TrapWaitQueue`；队列条目为 `TrapInfo`、可选任务指针和 `is_shadow`。
   - `is_shadow`：用户态发生的内核态 trap 创建/取得 K 时置 `true`，普通内核任务置 `false`。`privilege == 1` 的用户态中断不在本轮范围。用于 handler 的判断逻辑。
 - **K 的取得**：OS 实现的用户态发生的内核态 trap 入口通过 `current_shadow_task()` 取得当前 CPU 的 K 并保存 trap 上下文；K 在内核私有数据中，用户态不可访问（Q-058）。
-- **启动 handler**：每个 CPU 一个，内核初始化时由 `TrapInfo::new_handler` 创建；循环从 `TrapWaitQueue` 取 TrapInfo；不阻塞；数量固定为 `CPU_NUM`，之后不再创建。
+- **启动 handler**：每个 CPU 一个，OS 在内核初始化时创建；OS 调用 `register_trap_handler(cpu_id, task)` 把它交给调度器，调度器校验唯一并阻塞到对应 trap 队列；循环从 `TrapWaitQueue` 取 TrapInfo；不阻塞；数量固定为 `CPU_NUM`，之后不再创建。`TrapInfo::new_handler` 删除（Q-070）。
 - **子服务任务**：启动 handler 在耗时、可能阻塞或目标 vspace 不同时，通过 `TrapInfo::handle` 创建；只处理一条 TrapInfo，不访问 `TrapWaitQueue`，不属于 handler 池，也没有“handler 不阻塞/不切 vspace”的限制。
 - **任务指针**：`TrapInfo` 关联的任务一定是内核任务（普通内核任务或影子任务 K），因此任务字段可跨地址空间访问；需要访问目标用户内存时，在目标 vspace 的子服务任务中进行。
 - **异步系统调用**：当前不实现，因此没有第二条异步队列。
@@ -126,7 +126,7 @@ trap 入口
 
 | 旧 | 新 | 理由 |
 |---|---|---|
-| 共享 handler 池，池空时 `new_handler` 新建 | 每 CPU 一个启动 handler；`new_handler` 只在初始化调用 | 去掉动态创建路径 |
+| 共享 handler 池，池空时 `new_handler` 新建 | OS 每 CPU 创建一个启动 handler，调用 `register_trap_handler(cpu_id, task)` 登记；调度器不再创建 handler | 去掉动态创建路径，统一 OS 创建/调度器登记（Q-070） |
 | handler 内部 `switch_vspace(pid)` | 启动 handler 不切换；跨 vspace 创建子服务任务 | 简化 handler 性质；子服务任务负责目标 vspace |
 | `TrapItem` 只有 `(TrapInfo, Task)` | 增加 `is_shadow` | 区分 K 与普通内核任务 |
 | 只有 handler | 启动 handler + 子服务任务两种角色 | 处理耗时/阻塞/跨 vspace 的 trap，不让 handler 阻塞 |
@@ -136,7 +136,7 @@ trap 入口
 ## 实现约束
 
 - Q-016 已关闭：沿用临时设计；多核情况下 `thread_entry` 进入调度器时切换到空栈。
-- Q-057/Q-035/Q-032/Q-061/Q-063/Q-064 已关闭，结论见 I-09–I-12、handler 预创建规则和“idle 由 OS 实现”。
+- Q-057/Q-035/Q-032/Q-061/Q-063/Q-064/Q-070 已关闭，结论见 I-09–I-12、handler 预创建规则和“idle 由 OS 实现”。
 
 ## 验证
 

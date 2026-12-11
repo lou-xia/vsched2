@@ -28,7 +28,7 @@ applies_to:
 |---|---|---|---|---|---|---|
 | G0 | 设计已收束：Q-058–Q-067、Q-069 全部关闭，A 阶段 design 标 `decided`；合入的 task-model 是补充材料，不属于 C 前置；无剩余阻塞 Q | `design/`、`questions.md` | — | — | 不涉及代码 | 无 |
 | G1 | `Irq` interface 与共享代码替换 | [interface.rs:72](../../../src/interface.rs#L72)、[api.rs:436](../../../src/api.rs#L436)、[main_loop.rs:787](../../../src/main_loop.rs#L787)、[trap_wait_queue.rs:117](../../../src/schedule/trap_wait_queue.rs#L117) | G0 | 与 G4 可并行（G4 先用现有 IRQ，G1 后替换） | 可编译；用户态 no-op / 内核态嵌套 restore 可走查 | I-01/I-02/I-04 |
-| G2 | `Task`/`TrapInfo` 接口基线：`usize` IRQ state、删除 `Blocking`、`context_type` 取代 `is_coroutine`、`restore_*` 拆分、`set_wake_data`、`from_task`（K 不特殊）、`new_handler` 语义 | [interface.rs:226](../../../src/interface.rs#L226)、[interface.rs:129](../../../src/interface.rs#L129)、[block_queue.rs:313](../../../src/block_and_wake/block_queue.rs#L313) | G1 | 与 G3 可并行 | 只改接口会破坏 OS 适配；需与 OS 桩一起编译，不能独立运行 | T-02/T-03/T-07/T-08/R-01/R-03 |
+| G2 | `Task`/`TrapInfo` 接口基线：`usize` IRQ state、删除 `Blocking`、`context_type` 取代 `is_coroutine`、`restore_*` 拆分、`set_wake_data`、`from_task`（K 不特殊）、`new_handler` 删除、`register_trap_handler` 新增 | [interface.rs:226](../../../src/interface.rs#L226)、[interface.rs:129](../../../src/interface.rs#L129)、[block_queue.rs:313](../../../src/block_and_wake/block_queue.rs#L313) | G1 | 与 G3 可并行 | 只改接口会破坏 OS 适配；需与 OS 桩一起编译，不能独立运行 | T-02/T-03/T-07/T-08/R-01/R-03 |
 | G3 | 删除事件源 `sources` 数组；`Scheduler` 保留 `ReadyQueue` 和 per-CPU `TrapWaitQueue`；`ReadyQueue` 去 vtable | [scheduler.rs:52](../../../src/schedule/scheduler.rs#L52)、[scheduler.rs:102](../../../src/schedule/scheduler.rs#L102)、[event_source.rs:119](../../../src/schedule/event_source.rs#L119)、[ready_queue.rs:69](../../../src/schedule/ready_queue.rs#L69) | G1 | 与 G2 可并行 | 可编译；基本调度/就绪队列可走查；trap 队列保留 | 无 OS 签名变化；`user_init` 受影响 |
 | G4 | 用户栈池 per-CPU 同步；删除 `set_current_stack` 的跨 CPU 检查；保留调度模块对用户态 `StackHandler` 的访问 | [current.rs:126](../../../src/current.rs#L126)、[stack/handler.rs:92](../../../src/stack/handler.rs#L92)、[api.rs:414](../../../src/api.rs#L414) | G0 | 与 G1 可并行 | 可编译；线程/协程/多核栈切换可走查 | S-01/S-03（结构，非 OS 签名） |
 | G5 | 接收队列：VVAR 布局、`ReceiveQueue`、新的跨进程唤醒接口、`Task::set_wake_data`；`wake`/`wake_task` 语义限制为同进程/内核任务 | [block_queue.rs:288](../../../src/block_and_wake/block_queue.rs#L288)、[current.rs:24](../../../src/current.rs#L24)、[cross-process-wake.md](../../design/cross-process-wake.md) | G2、G3 | 与 G6 可并行 | 需要合成生产者/消费者场景；仓库内无自动测试 | T-03、E-07/E-08 |
@@ -95,7 +95,7 @@ G0 设计已收束
 | 组 | 接口 | 需要确认 |
 |---|---|---|
 | G1 | `Irq` vtable 初始化 | 内核/用户各自的初始化点；用户态 no-op 是否真的不需要保存状态。 |
-| G2 | `Task::context_type`/`restore_*`/`set_wake_data`、`TrapInfo::from_task/new_handler` | `context_type` 取代 `is_coroutine`；`restore_*` 拆分；`from_task(K)` 不特殊；`new_handler` 只建启动 handler。 |
+| G2 | `Task::context_type`/`restore_*`/`set_wake_data`、`TrapInfo::from_task/new_handler` | `context_type` 取代 `is_coroutine`；`restore_*` 拆分；`from_task(K)` 不特殊；删除 `new_handler`；OS 通过 `register_trap_handler` 建启动 handler。 |
 | G5 | 新的跨进程唤醒/接收队列接口 | 与 `wake`/`wake_task` 的边界；满时返回失败的错误码。 |
 | G8 | `Context::into_user`、`into_user_context` | `into_user` 进入 `uschedule`；删除 `into_user_context` 及旧汇编入口。 |
 | G10 | `kernel_init_*`/`process_init`/`user_init`/`process_drop` | 新增初始化职责和销毁约定。 |

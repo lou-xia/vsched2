@@ -54,7 +54,7 @@ applies_to:
 | 恢复接口拆分 | 线程任务用 `restore_thread_context`，trap 任务用 `restore_trap_context` | 线程同特权级恢复；trap 执行 `sret`，按保存上下文决定特权级；`context_type` 选择正确 | 走查 + 外部测例 |
 | 唤醒数据 | 接收方搬运时调用 `set_wake_data(u64)`，目标任务读取 | 读到同一 `u64`；无 torn write | 外部测例 |
 | `from_task(K)` | 用户态发生的内核态 trap 传入 K；内核态被 trap 传入当前内核任务 | 两者都是 trap 上下文的内核态任务；`from_task` 不需要为 K 增加特殊分支 | 走查 |
-| `new_handler` | 初始化时每 CPU 调用一次 | 启动 handler 数量 = CPU 数；不再动态增长 | 走查 |
+| `register_trap_handler` | OS 初始化时每 CPU 登记一次 | 启动 handler 数量 = CPU 数；重复登记/缺失登记可检测；不再动态增长 | 走查 |
 
 ### G3 事件源删除
 

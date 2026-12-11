@@ -20,7 +20,7 @@ applies_to:
 | 切片 | 覆盖 B3 | 目标 | 前置 | 可并行 | OS 同步 |
 |---|---|---|---|---|---|
 | C1 | G1 | `Irq` interface 与共享代码替换 | C0 | C4 | S0 |
-| C2 | G2 | `Task`/`TrapInfo` 接口基线 | C1 | C3 | S0/S1 |
+| C2 | G2 | `Task`/`TrapInfo` 接口基线；删除 `new_handler` | C1 | C3 | S0/S1 |
 | C3 | G3 | 删除事件源，保留 `TrapWaitQueue` | C1 | C2、C4 | — |
 | C4 | G4 | per-CPU 用户栈池，删除跨 CPU 检查 | C0 | C1、C2、C3 | — |
 | C5 | G5 | 接收队列与跨进程唤醒 | C2、C3 | C6 | S4 |
@@ -50,7 +50,7 @@ applies_to:
 ## C2：`Task`/`TrapInfo` 接口基线
 
 - **覆盖**：B3 G2；B2 T-02–T-08、R-01/R-03/R-05/R-06。
-- **目标**：把 `Task`/`TrapInfo` 接口改成目标签名：删除 `TaskState::Blocking`；`context_type` 取代 `is_coroutine`；`restore_thread_context`/`restore_trap_context` 拆分；`set_wake_data(u64)`；`from_task(K)` 不特殊；`new_handler` 只建启动 handler 的语义先落文档/签名。
+- **目标**：把 `Task`/`TrapInfo` 接口改成目标签名：删除 `TaskState::Blocking`；`context_type` 取代 `is_coroutine`；`restore_thread_context`/`restore_trap_context` 拆分；`set_wake_data(u64)`；`from_task(K)` 不特殊；删除 `new_handler`；`register_trap_handler` 的登记语义在 C7/C10 落地。
 - **不涉及**：handler 队列重写（C7）；调度循环（C8）；K 的创建（C6）。
 - **接口影响**：
   - `restore_context` → `restore_thread_context`/`restore_trap_context`；理由：避免 OS 按 TCB 类型猜语义；
@@ -120,13 +120,13 @@ applies_to:
 ## C7：handler 与子服务任务
 
 - **覆盖**：B3 G7；B2 E-04/E-05、R-02/R-03/R-06。
-- **目标**：每 CPU 启动时创建一个 handler；handler 循环取 `TrapItem`、不阻塞；耗时/阻塞/跨 vspace 由 `TrapInfo::handle` 创建只处理一条 TrapInfo 的子服务任务；子服务任务不访问 `TrapWaitQueue`、可阻塞/中断；试图插入已满队列时 panic。
+- **目标**：OS 在初始化时为每个 CPU 创建并登记一个启动 handler；调度器校验登记唯一并阻塞到对应 trap 队列；handler 循环取 `TrapItem`、不阻塞；耗时/阻塞/跨 vspace 由 `TrapInfo::handle` 创建只处理一条 TrapInfo 的子服务任务；子服务任务不访问 `TrapWaitQueue`、可阻塞/中断；试图插入已满队列时 panic。
 - **不涉及**：K 创建（C6）；调度循环（C8）。
-- **接口影响**：`new_handler` 只在启动阶段调用；`handle` 不阻塞，且增加阻塞/耗时/跨地址空间时创建子服务任务的语义；`TrapItem` 含 `is_shadow`；理由：固定 handler 数量，避免动态创建/队列卡住。
+- **接口影响**：删除 `TrapInfo::new_handler`；新增 `register_trap_handler(cpu_id, task) -> bool`，OS 创建启动 handler 后登记，调度器校验唯一并阻塞到对应 trap 队列；`handle` 不阻塞，且增加阻塞/耗时/跨地址空间时创建子服务任务的语义；`TrapItem` 含 `is_shadow`；理由：统一 OS 创建/调度器登记，固定 handler 数量。
 - **代码锚点**：`src/schedule/trap_wait_queue.rs`、`src/interface.rs`、`src/main_loop.rs`。
 - **文档更新**：`design/trap.md`、B2、OS 契约的 TrapInfo 节。
-- **验证**：handler 队列空/非空；简单 trap 内联；阻塞/跨 vspace 子服务任务；handler 数量 = CPU 数。
-- **完成标准**：无运行期 `new_handler`；handler 不阻塞；子服务任务生命周期明确。
+- **验证**：OS 每 CPU 登记一个 handler；重复登记/缺失登记可检测；handler 队列空/非空；简单 trap 内联；阻塞/跨 vspace 子服务任务；handler 数量 = CPU 数。
+- **完成标准**：`new_handler` 删除；每 CPU 唯一登记；handler 不阻塞；子服务任务生命周期明确。
 - **回滚/降级**：回退 handler 重写；旧动态 handler 仅作临时降级，不能与 K `is_shadow` 混用。
 
 ## C8：`kschedule`/`uschedule`、优先级与 `Context`
@@ -159,7 +159,7 @@ applies_to:
 ## C10：初始化与进程生命周期收尾
 
 - **覆盖**：B3 G10；B2 N-01–N-06、E-06/E-07。
-- **目标**：`kernel_init_main/secondary`、`process_init`、`user_init`、`process_drop` 的初始化/销毁职责收尾：K、handler、栈池、接收队列、idle 登记；`process_drop` 接收队列无残留；API 内部使用 `Irq` guard。
+- **目标**：`kernel_init_main/secondary`、`process_init`、`user_init`、`process_drop` 的初始化/销毁职责收尾：K、handler 的 OS 创建与 `register_trap_handler` 登记、栈池、接收队列、idle 登记；`process_drop` 接收队列无残留；API 内部使用 `Irq` guard。
 - **不涉及**：新功能；只做初始化/销毁和文档收尾。
 - **接口影响**：初始化顺序、`process_drop` 约定、`push_task_*` 语义；理由：前置切片的资源必须有创建/销毁路径。
 - **代码锚点**：`src/api.rs`、`src/current.rs`、`src/main_loop.rs`、`src/schedule/`、`src/stack/`。

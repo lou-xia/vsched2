@@ -12,7 +12,7 @@ applies_to:
 
 > 基线：tag `stage-a-design-closed`（commit `5a8c4f4`）。本文把 A 阶段设计中的入口/出口逐条映射到现行代码，只记录差异，不给出实施步骤；接口细节见 [B2](b2-interface-changes.md)，改动分组见 [B3](b3-change-inventory.md)，验证见 [B4](b4-validation.md)。
 >
-> 2026-12-08 更新：Q-058–Q-067、Q-069 已全部关闭；Q-059 的设计修改在 commit `841d97a`，相关路径已按新设计更新。
+> 2026-12-08 更新：Q-058–Q-067、Q-069–Q-070 已全部关闭；Q-059 的设计修改在 commit `841d97a`，相关路径已按新设计更新。
 
 ## 问题与方法
 
@@ -51,7 +51,7 @@ applies_to:
 | 目标设计 | 先读取更新前的 `IN_KERNEL`（表示 trap 发生前的特权级）；参数 0/1 且 `IN_KERNEL == false` 时，把上下文保存到 per-CPU K；`CURRENT_TASK = K`，`K.pid = U.pid`，`IN_KERNEL = true`，K 状态 `Blocked`；入队 `TrapItem(is_shadow = true)`，唤醒 handler。[scheduling-loop/design.md:101](../../design/scheduling-loop/design.md) |
 | 差异 | `缺失`。用户态发生的内核态 trap 与“内核态自身被 trap”不同，现行路径没有区分；K 的取得、`is_shadow`、handler 唤醒都没有实现。 |
 | 受影响接口 | `TrapInfo::from_task` 的入参是 K（K 也是 trap 上下文的内核态任务，不需要为 K 改语义）；OS trap 入口需要取得 K；`Task::pid/set_pid`；`Context`/汇编入口。 |
-| 关联 Q | Q-058 已关闭（OS 通过 `current_shadow_task()` 取得 K）；Q-061 已关闭（handler 只在启动时创建）。 |
+| 关联 Q | Q-058 已关闭（OS 通过 `current_shadow_task()` 取得 K）；Q-061/Q-070 已关闭（handler 由 OS 创建并登记，只在启动时创建）。 |
 
 ### P-02 内核态同步 trap / 异常
 
@@ -126,8 +126,8 @@ applies_to:
 | 现行实现 | `TrapWaitQueue` 是事件源；共享 `idle_handlers` 阻塞队列，池空时调用 `TrapInfo::new_handler` 新建；handler 按运行时的 `cpu_id()` 选择队列；处理前 `handler.set_pid(pid)` 并 `switch_vspace(pid)`；处理后按任务状态置 `Ready`/`Exited` 并放回任务所属调度器。[trap_wait_queue.rs:114](../../../src/schedule/trap_wait_queue.rs#L114)、[trap_wait_queue.rs:201](../../../src/schedule/trap_wait_queue.rs#L201) |
 | 目标设计 | 每 CPU 一个启动 handler，只在初始化时创建；handler 循环从固定 cpuid 的队列取 trap、不阻塞；不调用 `switch_vspace`；耗时/阻塞/跨 vspace 时创建子服务任务；完成后 K `Ready`。[trap.md:34](../../design/trap.md)、[scheduling-loop/design.md:203](../../design/scheduling-loop/design.md) |
 | 差异 | `冲突`。共享池/动态创建、运行时选队列、handler 内切换 vspace、`TrapItem` 无 `is_shadow` 都与目标相反。 |
-| 受影响接口 | `TrapInfo::new_handler`、`TrapItem`、`Scheduler::push_trap`、`switch_vspace`、`Task::pid/set_pid`。 |
-| 关联 Q | Q-058/Q-061 已关闭。 |
+| 受影响接口 | `register_trap_handler`、`TrapItem`、`Scheduler::push_trap`、`switch_vspace`、`Task::pid/set_pid`。 |
+| 关联 Q | Q-058/Q-061/Q-070 已关闭。 |
 
 ### P-10 `thread_entry`
 
@@ -249,7 +249,7 @@ applies_to:
 
 - 目标设计的主干路径中，`thread_entry` 和 `run_task` 的协程部分最接近现状；`kschedule`/`uschedule`/`run_shadow_task`/用户 trap 入口/接收队列基本缺失。
 - 仍有两处属于“顺序或所有权冲突”，不能按现状改名实现：内核替用户选任务（O-04）、事件源/trap 队列接入（P-14）。同步 trap 的入队顺序（O-01）已由 Q-059 的 `trap_entry` 修改解决。
-- Q-058–Q-067、Q-069 已全部关闭；`Task` 恢复接口拆分为 `restore_thread_context`/`restore_trap_context`，新增 `context_type`，删除 `into_user_context`；Q-066/Q-067 由 K 完成与接收队列搬运时序覆盖，不新增接口。
+- Q-058–Q-067、Q-069–Q-070 已全部关闭；`Task` 恢复接口拆分为 `restore_thread_context`/`restore_trap_context`，新增 `context_type`，删除 `into_user_context`；Q-066/Q-067 由 K 完成与接收队列搬运时序覆盖，不新增接口。
 - 所有 `design/` 文档已按用户确认标为 `decided`；`decided` 表示目标已批准，剩余 P1 项在对应 C 切片前关闭。
 
 ## 相关文档

@@ -54,8 +54,8 @@ applies_to:
 |---|---|
 | `from_task` | 入参是 trap 上下文的内核任务；K 与内核态被 trap 任务同类，不增加 K 特殊分支 |
 | `handle` | 简单 trap 可 inline；耗时/阻塞/跨 vspace 必须创建子服务任务并返回，不能阻塞 handler |
-| `register_trap_handler` | OS 创建每个 CPU 的启动 handler 并登记；调度器校验唯一，阻塞到对应 trap 队列；不在运行期动态创建 |
-| 子服务任务 | 只处理一条 TrapInfo；不访问 `TrapWaitQueue`；可阻塞/切 vspace；不属于 handler 池 |
+| `register_trap_handler(cpu_id, task) -> bool` | OS 创建每个 CPU 的 handler 并登记；调度器校验唯一，阻塞到对应 trap 队列；不在运行期动态创建 |
+| 子服务任务 | 只处理一条 TrapInfo；不访问 `TrapWaitQueue`；可阻塞/中断；从创建起属于目标 vspace，不在任务内切换 vspace；可以从一个 vspace 中创建属于另一个 vspace 的子服务任务；不属于 handler 池 |
 | 生命周期 | TrapInfo/关联任务/进程表项在完成前有效；`dealloc` 一次 |
 
 ## 4. `Context` 契约

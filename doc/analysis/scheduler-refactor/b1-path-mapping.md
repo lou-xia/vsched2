@@ -124,7 +124,7 @@ applies_to:
 | 项 | 内容 |
 |---|---|
 | 现行实现 | `TrapWaitQueue` 是事件源；共享 `idle_handlers` 阻塞队列，池空时调用 `TrapInfo::new_handler` 新建；handler 按运行时的 `cpu_id()` 选择队列；处理前 `handler.set_pid(pid)` 并 `switch_vspace(pid)`；处理后按任务状态置 `Ready`/`Exited` 并放回任务所属调度器。[trap_wait_queue.rs:114](../../../src/schedule/trap_wait_queue.rs#L114)、[trap_wait_queue.rs:201](../../../src/schedule/trap_wait_queue.rs#L201) |
-| 目标设计 | 每 CPU 一个启动 handler，只在初始化时创建；handler 循环从固定 cpuid 的队列取 trap、不阻塞；不调用 `switch_vspace`；耗时/阻塞/跨 vspace 时创建子服务任务；完成后 K `Ready`。[trap.md:34](../../design/trap.md)、[scheduling-loop/design.md:203](../../design/scheduling-loop/design.md) |
+| 目标设计 | 每 CPU 一个 handler，只在初始化时创建；handler 循环从固定 cpuid 的队列取 trap、不阻塞；不调用 `switch_vspace`；耗时/阻塞/跨 vspace 时创建属于目标 vspace 的子服务任务（子服务任务不切 vspace；创建动作可以发生在另一个 vspace）；完成后 K `Ready`。[trap.md:34](../../design/trap.md)、[scheduling-loop/design.md:203](../../design/scheduling-loop/design.md) |
 | 差异 | `冲突`。共享池/动态创建、运行时选队列、handler 内切换 vspace、`TrapItem` 无 `is_shadow` 都与目标相反。 |
 | 受影响接口 | `register_trap_handler`、`TrapItem`、`Scheduler::push_trap`、`switch_vspace`、`Task::pid/set_pid`。 |
 | 关联 Q | Q-058/Q-061/Q-070 已关闭。 |
@@ -153,8 +153,8 @@ applies_to:
 | 项 | 内容 |
 |---|---|
 | 现行实现 | 用户栈池 `STACK_HANDLER: LazyInit<SpinMutex<StackHandler>>`，`StackHandler` 内部数组按 CPU 分槽但只有一把锁；内核栈池 `KERNEL_STACKS: SpinMutex<StackHandler>` 全局一把锁；`take_current_stack` 按任务特权级选池。[current.rs:126](../../../src/current.rs#L126)、[stack/handler.rs:92](../../../src/stack/handler.rs#L92)、[api.rs:414](../../../src/api.rs#L414) |
-| 目标设计 | 用户栈池由调度模块管理，调度模块仍访问用户态 `StackHandler`，按 per-CPU 获取栈后传给 `Context::into_user`；栈池及同步结构必须按 CPU 隔离；删除 `set_current_stack` 的跨 CPU 使用检查。[trap.md:84](../../design/trap.md)、[scheduling-loop/design.md:286](../../design/scheduling-loop/design.md) |
-| 差异 | `冲突`。用户栈池只有数据分槽、仍是一把共享锁，不满足 I-11 的同步前提；`run_task`/`thread_entry`/`krun_utask` 都从同一把锁取栈；跨 CPU 使用检查是为已解决的历史问题保留的，目标删除。 |
+| 目标设计 | 用户栈池和内核栈池都按 CPU 隔离；用户栈池仍由调度模块访问用户态 `StackHandler`，按 per-CPU 获取后传给 `Context::into_user`；删除 `set_current_stack` 的跨 CPU 使用检查；删除 VVAR 中的 `KERNEL_SCHEDULER`/`KERNEL_STACKS`，改为内核私有数据（Q-019）。[trap.md:84](../../design/trap.md)、[scheduling-loop/design.md:286](../../design/scheduling-loop/design.md) |
+| 差异 | `冲突`。用户栈池只有数据分槽、仍是一把共享锁，不满足 I-11 的同步前提；内核栈池同样只有一把全局锁且放在 VVAR；`run_task`/`thread_entry`/`krun_utask` 都从同一把锁取栈；跨 CPU 使用检查是为已解决的历史问题保留的，目标删除。 |
 | 受影响接口 | `STACK_HANDLER`、`StackHandler`、`take_current_stack`、`Context::into_user`。 |
 | 关联 Q | Q-035 已关闭；实现侧问题由 B3 处理，不需要新 Q。 |
 
@@ -211,7 +211,7 @@ applies_to:
 | 项 | 内容 |
 |---|---|
 | 现行实现 | `kernel_init_main/secondary`：创建 `SCHEDULER_WAIT_CONTEXT`，初始化内核调度器/栈；`process_init`：注册进程、初始化用户调度器和用户栈池；`user_init`：初始化事件源。[api.rs:41](../../../src/api.rs#L41)、[api.rs:153](../../../src/api.rs#L153)、[api.rs:258](../../../src/api.rs#L258) |
-| 目标设计 | 每 CPU 创建 K、预创建 trap handler、登记 idle 任务、初始化 per-CPU 用户栈池；事件源删除；接收队列加入 VVAR。[kernel-shadow-task.md:52](../../design/kernel-shadow-task.md)、[trap.md:63](../../design/trap.md) |
+| 目标设计 | 每 CPU 创建 K、由 OS 创建并登记 handler、登记 idle 任务、初始化 per-CPU 栈池（用户/内核；内核栈池为私有数据）；事件源删除；接收队列加入 VVAR。[kernel-shadow-task.md:52](../../design/kernel-shadow-task.md)、[trap.md:63](../../design/trap.md) |
 | 差异 | `部分对齐`。初始化骨架可复用，但 K、per-CPU handler、idle 登记、per-CPU 栈锁、接收队列都缺失；等待上下文要删除。 |
 | 受影响接口 | `kernel_init_*`、`process_init`、`user_init`、`VvarData`。 |
 

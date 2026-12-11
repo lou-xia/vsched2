@@ -202,35 +202,35 @@ applies_to:
 
 ### [`trap_handler`（独立任务，非调度循环）](任务切换模型-trap_handler（0003新版）.png)
 
-**职责**：启动 handler 循环从 `TrapWaitQueue` 取 `TrapInfo`；简单 trap 直接处理；耗时、可能阻塞或目标 vspace 不同时创建子服务任务；完成后把被 trap 任务（可能为 K）置 `Ready`。
+**职责**：handler 循环从 `TrapWaitQueue` 取 `TrapInfo`；简单 trap 直接处理；耗时、可能阻塞或目标 vspace 不同时创建子服务任务；完成后把被 trap 任务（可能为 K）置 `Ready`。
 
-启动 handler 由 OS 在**内核初始化时创建**，通过 `register_trap_handler(cpu_id, task)` 交给调度器；调度器校验每 CPU 唯一并把它阻塞到对应 trap 队列。数量固定为 `CPU_NUM`；之后不再创建新 handler，也不在 TrapInfo 处理中阻塞（Q-061/Q-070）。
+handler 由 OS 在**内核初始化时创建**，通过 `register_trap_handler(cpu_id, task) -> bool` 交给调度器；调度器校验每 CPU 唯一并把它阻塞到对应 trap 队列。数量固定为 `CPU_NUM`；之后不再创建新 handler，也不在 TrapInfo 处理中阻塞（Q-061/Q-070）。
 
 **时序**：
 
-1. OS 初始化时为每个 CPU 创建并登记一个启动 handler，handler 进入“等待 trap 队列”的循环；
+1. OS 初始化时为每个 CPU 创建并登记一个 handler，handler 进入“等待 trap 队列”的循环；
 2. 从 `TrapWaitQueue` 取得一条 TrapInfo 和原任务：
    1. 未取到：阻塞等待队列；唤醒后返回第 2 步；
    2. 取到：继续；
 3. 判断 trap 是否耗时或可能阻塞：
    1. 不耗时/不阻塞：进入第 4 步；
-   2. 耗时/可能阻塞：创建一条子服务任务处理该 TrapInfo，由它负责唤醒原任务；启动 handler 返回第 2 步；
+   2. 耗时/可能阻塞：创建一条子服务任务处理该 TrapInfo，由它负责唤醒原任务；handler 返回第 2 步；
 4. 判断目标 vspace：
    1. 中断，或关联任务**不是影子任务**（可任意 vspace 处理）：直接处理；
    2. 关联任务是影子任务 K：用 K 的 pid 与 `CURRENT_VSPACE` 比较：
       1. 相同：直接处理；
-      2. 不同：创建目标 vspace 的一条子服务任务处理该 TrapInfo，由它负责唤醒原任务；启动 handler 返回第 2 步；
+      2. 不同：创建一条属于目标 vspace 的子服务任务处理该 TrapInfo，由它负责唤醒原任务；handler 返回第 2 步；
 5. 直接处理：唤醒原任务（K 置 `Ready`；普通内核任务放回就绪队列）；
 6. 返回第 2 步。
 
-**子服务任务**（与启动 handler 不是同一类型）：
+**子服务任务**（与 handler 不是同一类型）：
 
 - 由 `TrapInfo::handle` 在耗时、阻塞、跨 vspace 三种情况下创建；
 - 只处理一条 TrapInfo，不直接访问 `TrapWaitQueue`；
-- 可以阻塞、可以切换 vspace，不受启动 handler 的“不阻塞/不切 vspace”限制；
+- 可阻塞/中断，不受 handler 的“不阻塞/不切 vspace”限制；从创建起属于目标 vspace，不在任务内切换 vspace；可以在一个 vspace 中创建属于另一个 vspace 的子服务任务；
 - 完成后唤醒原任务并释放自己。
 
-启动 handler 数量固定为 `CPU_NUM`；之后新建的只有子服务任务，不新建 handler（Q-061/Q-070）。
+handler 数量固定为 `CPU_NUM`；之后新建的只有子服务任务，不新建 handler（Q-061/Q-070）。
 
 有关trap处理的更多内容见[trap.md](../trap.md)。
 
@@ -291,7 +291,7 @@ applies_to:
 | 任意路径在开中断下操作 per-CPU | `Irq` interface（A1） | 共享代码不能按编译目标选择 IRQ 实现 |
 | 事件源通信方式 | 接收队列通信方式 | D-003 |
 | 栈由调度器/线程共用（临时） | 沿用临时设计：多核 `thread_entry` 切换到空栈 | Q-016 已关闭 |
-| `Context::into_user` 负责分配用户栈 | 调度模块从 per-CPU 用户栈池取栈，传入 `into_user` | Q-035；接口不变 |
+| `Context::into_user` 负责分配用户栈 | 调度模块从 per-CPU 用户栈池取栈，传入 `into_user`；内核栈池同样 per-CPU 且为内核私有数据（Q-019） | Q-035/Q-019；接口不变 |
 | `Task::restore_context()` 通用恢复 | 拆分为 `restore_thread_context()` 和 `restore_trap_context()` | 线程上下文同特权级恢复；trap 上下文执行 `sret`；避免 OS 按 TCB 类型猜语义（Q-064） |
 | `is_coroutine() -> bool` | 删除，改用 `Task::context_type() -> ContextType`（`Thread`/`Coroutine`/`Trap`） | `run_task`/`thread_entry` 据此选择协程分支、`restore_trap_context` 或 `restore_thread_context`；K 固定为 `Trap`；布尔接口无法表达 trap |
 | `Context::into_user_context(task)` | 删除 | 功能由 `Task::restore_trap_context()` 替代 |

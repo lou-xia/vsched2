@@ -7,7 +7,7 @@
 - tag：`stage-a-design-closed`
 - commit：`5a8c4f4`
 - 设计来源：`design/scheduling-loop/design.md`、`design/trap.md`、`design/kernel-shadow-task.md`、`design/irq-interface.md`、`design/communication.md`、`design/cross-process-wake.md`
-- 后续更新：Q-058–Q-067、Q-069–Q-070 已全部关闭；Q-059 的设计修改在 commit `841d97a`；A 阶段 design 已标 `decided`，合入的 `task-model/design.md` 仍为 `draft`。
+- 后续更新：Q-058–Q-067、Q-069–Q-070 已全部关闭；Q-059 的设计修改在 commit `841d97a`；A 阶段 design 已标 `decided`，合入的 `task-model/design.md` 是补充材料，不属于 C 前置。
 
 ## 文档
 
@@ -30,7 +30,7 @@
 
 ## 建议的下一步
 
-Q-058–Q-067、Q-069–Q-070 已全部关闭；C 阶段可按 B3 的依赖生成切片，但本轮不开始 C。
+Q-019、Q-058–Q-067、Q-069–Q-070 已全部关闭；C0 切片待评审，C1+ 尚未开始。
 
 ## 相关文档
 

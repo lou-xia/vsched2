@@ -1,5 +1,5 @@
 ---
-status: draft
+status: active
 applies_to:
   - src/main_loop.rs
   - src/arch/riscv.rs
@@ -12,13 +12,13 @@ applies_to:
 
 # 调度模块重构计划
 
-> 当前处于计划制定阶段：阶段 A（设计收束）和阶段 B（差异分析）已完成，A 阶段 design 已标 `decided`；合入的 `task-model/design.md` 是补充材料，不属于 C 前置；Q-058–Q-067、Q-069–Q-070 已全部关闭；C0 切片清单已生成，待评审。
+> 当前处于阶段 C：阶段 A（设计收束）和阶段 B（差异分析）已完成，C0 切片清单已通过评审，计划已置为 `active`；C1+ 尚未开始。A 阶段 design 已标 `decided`；合入的 `task-model/design.md` 是补充材料，不属于 C 前置；Q-019、Q-058–Q-067、Q-069–Q-070 已全部关闭。
 
 ## 背景与目标
 
 - A 阶段已把 `design/scheduling-loop/design.md` 从旧 D-001 重写为影子任务路径，并与其他设计一起标为 `decided`；B 阶段已完成新设计与现行代码的差异分析。
 - A1 已设计 `Irq` 接口替代共享代码中的编译时 `kernel_guard`；代码实施尚未开始。
-- trap/通信、可重入和栈的 A/B 设计已收束；idle/时钟中断唤醒由 Q-017 覆盖；Q-019/Q-028/Q-047 延期。
+- trap/通信、可重入和栈的 A/B 设计已收束；idle/时钟中断唤醒由 Q-017 覆盖；Q-019 已在本次范围关闭（删除 VVAR 中的 `KERNEL_SCHEDULER`/`KERNEL_STACKS`，改为内核私有数据）；Q-028/Q-047 延期。
 - 非目标：本文档不在计划阶段改代码；不重复 design/reference 的完整论证；不把未定设计写成可执行步骤。
 
 ## 计划制定方式
@@ -63,7 +63,7 @@ applies_to:
 ### A4：trap 与通信
 
 - 设计：[trap.md](../../design/trap.md)。
-- Q-024 已关闭：handler 不内部切换 vspace；唤醒前设置未运行 handler 的 vspace，运行中不改；TrapItem 携带 `is_shadow` 标志，影子任务按 pid 判断，跨 vspace 新建子服务任务。
+- Q-024 已关闭：handler 不内部切换 vspace；唤醒前设置未运行 handler 的 vspace，运行中不改；TrapItem 携带 `is_shadow` 标志，影子任务按 pid 判断，跨 vspace 时创建属于目标 vspace 的子服务任务。
 - Q-056 已关闭：TrapInfo 中的任务和所属进程表项在 trap 完成前保持有效。
 - Q-017 已关闭：不主动 IPI；休眠核心由时钟中断唤醒。
 - Q-022 已关闭：当前不实现异步系统调用模块。
@@ -129,15 +129,15 @@ applies_to:
 
 - 主干路径中 `thread_entry` 和 `run_task` 的协程部分与目标最接近；`kschedule`/`uschedule`/`run_shadow_task`/用户 trap 入口/接收队列基本缺失。
 - 两处冲突不能靠改名解决：内核替用户调度器选任务（B1/P-05）、事件源/trap 队列接入（B1/P-14）；同步 trap 的入队顺序已由 Q-059 解决。
-- Q-058–Q-067、Q-069–Q-070 已关闭：K 通过 `current_shadow_task()` 获取；`trap_entry` 不再调用 `push_prev_task`；`Task::set_wake_data(u64)`；启动 handler 由 OS 每 CPU 创建并 `register_trap_handler` 登记，子服务任务处理耗时/阻塞/跨 vspace；`restore_context` 拆为 `restore_thread_context`/`restore_trap_context`，`context_type` 取代 `is_coroutine`；idle 由 OS 注册、调度器管理；接收队列按 pid 独立数组。
+- Q-058–Q-067、Q-069–Q-070 已关闭：K 通过 `current_shadow_task()` 获取；`trap_entry` 不再调用 `push_prev_task`；`Task::set_wake_data(u64)`；handler 由 OS 每 CPU 创建并 `register_trap_handler` 登记，子服务任务处理耗时/阻塞/跨 vspace；`restore_context` 拆为 `restore_thread_context`/`restore_trap_context`，`context_type` 取代 `is_coroutine`；idle 由 OS 注册、调度器管理；接收队列按 pid 独立数组。
 - `design/` 中 A 阶段设计已标 `decided`；合入的 `task-model/design.md` 是补充材料，不属于 C 前置。
 
 ### B 的完成门槛
 
 - 每个设计差异有代码锚点：已完成（B1）。
-- 接口变更表可评审：已完成（B2）；Q-058–Q-067、Q-069–Q-070 已全部关闭。
+- 接口变更表可评审：已完成（B2）；Q-019、Q-058–Q-067、Q-069–Q-070 已全部关闭。
 - 能按依赖把改动分组，并说明每组如何验证：已完成（B3/B4）。
-- 未完成项：无设计缺口；C0 切片清单已生成，待评审；C1+ 尚未开始。
+- 未完成项：无设计缺口；C0 已完成评审；C1+ 尚未开始。
 
 ## 阶段 C：切片生成与实施
 
@@ -147,8 +147,8 @@ applies_to:
 
 - 从 B3 的改动清单和依赖生成 C1.. 实施切片；
 - 每个切片写清目标、接口影响、前置依赖、文档更新、验证、完成标准和回滚方式；
-- C0 完成后才把本计划从 `draft` 改为 `active`；当前不预设切片顺序。
-- C0 产出：[C0 实施切片清单](c0-slices.md)；当前状态：已生成，待评审。
+- C0 已完成评审，计划已从 `draft` 改为 `active`；C1+ 按本文清单实施。
+- C0 产出：[C0 实施切片清单](c0-slices.md)；当前状态：已完成评审。
 
 ### C1+：实施切片
 
@@ -173,12 +173,12 @@ applies_to:
 
 ## 当前状态
 
-- 当前所在：阶段 B（差异分析）已完成；B 产出见 [B1](../../analysis/scheduler-refactor/b1-path-mapping.md)–[B4](../../analysis/scheduler-refactor/b4-validation.md)。
-- Q-058–Q-067、Q-069–Q-070 已全部关闭；A 阶段 design 已标 `decided`，合入的 `task-model/design.md` 是补充材料，不属于 C 前置。
-- C0 切片清单已生成，待评审；C1+ 尚未开始；当前不预设切片顺序。
-- 已关闭的相关 Q：Q-049、Q-050、Q-051、Q-052、Q-053、Q-054、Q-055、Q-007、Q-018、Q-048、Q-058、Q-059、Q-060、Q-061、Q-062、Q-063、Q-064、Q-065、Q-066、Q-067、Q-069、Q-070。
-- 延期 Q：Q-019、Q-028、Q-047；不阻塞 B 或 C，但 Q-047 会影响删除事件源后的初始化合并。
-- 在 C 切片生成前，本计划保持 `draft`，不更新为 `active`。
+- 当前所在：阶段 C：C0 已完成评审，C1+ 尚未开始；B 产出见 [B1](../../analysis/scheduler-refactor/b1-path-mapping.md)–[B4](../../analysis/scheduler-refactor/b4-validation.md)。
+- Q-019、Q-058–Q-067、Q-069–Q-070 已全部关闭；A 阶段 design 已标 `decided`，合入的 `task-model/design.md` 是补充材料，不属于 C 前置。
+- C0 已完成评审，计划已置为 `active`；C1+ 尚未开始；按 C0 清单实施。
+- 已关闭的相关 Q：Q-007、Q-018、Q-019、Q-048、Q-049、Q-050、Q-051、Q-052、Q-053、Q-054、Q-055、Q-058、Q-059、Q-060、Q-061、Q-062、Q-063、Q-064、Q-065、Q-066、Q-067、Q-069、Q-070。
+- 延期 Q：Q-028、Q-047；不阻塞 B 或 C，但 Q-047 会影响删除事件源后的初始化合并。
+- C0 已完成；C1+ 按切片实施。
 
 ## OS 适配（独立工作流）
 

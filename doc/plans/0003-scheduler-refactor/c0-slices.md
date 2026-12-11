@@ -1,5 +1,5 @@
 ---
-status: draft
+status: active
 applies_to:
   - src/interface.rs
   - src/api.rs
@@ -13,22 +13,22 @@ applies_to:
 
 # C0：实施切片清单
 
-> C0 是 C 阶段的入口工作：从 B3 的改动清单和依赖生成实施切片并评审。本文不是实施记录，本阶段不改代码；C1+ 才是实施切片。C0 完成后，[0003 计划](README.md) 才从 `draft` 改为 `active`。
+> C0 是 C 阶段的入口工作：从 B3 的改动清单和依赖生成实施切片并评审。本文不是实施记录，本阶段不改代码；C1+ 才是实施切片。C0 已完成评审，[0003 计划](README.md) 已从 `draft` 改为 `active`。
 
 ## 切片总表
 
 | 切片 | 覆盖 B3 | 目标 | 前置 | 可并行 | OS 同步 |
 |---|---|---|---|---|---|
 | C1 | G1 | `Irq` interface 与共享代码替换 | C0 | C4 | S0 |
-| C2 | G2 | `Task`/`TrapInfo` 接口基线；删除 `new_handler` | C1 | C3 | S0/S1 |
+| C2 | G2 | `Task`/`TrapInfo` 接口基线（`new_handler` 保留到 C7） | C1 | C3 | S0/S1 |
 | C3 | G3 | 删除事件源，保留 `TrapWaitQueue` | C1 | C2、C4 | — |
-| C4 | G4 | per-CPU 用户栈池，删除跨 CPU 检查 | C0 | C1、C2、C3 | — |
+| C4 | G4 | per-CPU 栈池（用户 + 内核），删除跨 CPU 检查 | C0 | C1、C2、C3 | — |
 | C5 | G5 | 接收队列与跨进程唤醒 | C2、C3 | C6 | S4 |
 | C6 | G6 | 影子任务 K 与 trap 入口 | C1、C2、C3 | C5 | S2 |
 | C7 | G7 | handler 与子服务任务 | C3、C6 | C5 | S2 |
 | C8 | G8 | `kschedule`/`uschedule`、优先级、`Context`/汇编 | C2–C7 | 无 | S5 |
-| C9 | G9 | idle 登记与选择 | C8 | C10 | S3 |
-| C10 | G10 | 初始化与进程生命周期收尾 | C1–C9 | C9 | S6 |
+| C9 | G9 | idle 登记与选择 | C8 | 无 | S3 |
+| C10 | G10 | 初始化与进程生命周期收尾 | C1–C9 | 无 | S6 |
 
 依赖只指向更小序号；C4 可以在 C1 前开始，C1 合入后重做 IRQ 替换。C8 不拆分，避免“`kschedule` 已进入 `into_user`、`into_user` 仍进入 `run_task`”的中间态。
 
@@ -49,9 +49,9 @@ applies_to:
 
 ## C2：`Task`/`TrapInfo` 接口基线
 
-- **覆盖**：B3 G2；B2 T-02–T-08、R-01/R-03/R-05/R-06。
-- **目标**：把 `Task`/`TrapInfo` 接口改成目标签名：删除 `TaskState::Blocking`；`context_type` 取代 `is_coroutine`；`restore_thread_context`/`restore_trap_context` 拆分；`set_wake_data(u64)`；`from_task(K)` 不特殊；删除 `new_handler`；`register_trap_handler` 的登记语义在 C7/C10 落地。
-- **不涉及**：handler 队列重写（C7）；调度循环（C8）；K 的创建（C6）。
+- **覆盖**：B3 G2；B2 T-02–T-08、R-01/R-04/R-05。
+- **目标**：把 `Task`/`TrapInfo` 接口改成目标签名：删除 `TaskState::Blocking`；`context_type` 取代 `is_coroutine`；`restore_thread_context`/`restore_trap_context` 拆分；`set_wake_data(u64)`；`from_task(K)` 不特殊。`new_handler` 暂时保留，保证 C2 到 C7 之间仍可运行；其删除与 `register_trap_handler` 在 C7 完成。
+- **不涉及**：handler 队列重写、删除 `new_handler`（C7）；调度循环（C8）；K 的创建（C6）。
 - **接口影响**：
   - `restore_context` → `restore_thread_context`/`restore_trap_context`；理由：避免 OS 按 TCB 类型猜语义；
   - `is_coroutine` → `context_type`（`Thread`/`Coroutine`/`Trap`）；理由：`bool` 无法表达 trap；
@@ -59,8 +59,8 @@ applies_to:
   - 删除 `Blocking`；理由：目标状态机不再需要过渡态。
 - **代码锚点**：`src/interface.rs`、`src/block_and_wake/block_queue.rs`、`src/main_loop.rs`。
 - **文档更新**：B2、`design/scheduling-loop`、`design/trap`、OS 契约的 Task/TrapInfo 节。
-- **验证**：库可编译；OS 适配桩编译（S0）；接口签名对照 B2；不能只靠本切片运行调度。
-- **完成标准**：目标签名齐全；旧接口无残留调用；OS 侧接口变更表可对照。
+- **验证**：库可编译；OS 适配桩编译（S0）；接口签名对照 B2；旧 `new_handler` 仍可用，不能只靠本切片运行调度。
+- **完成标准**：除 `new_handler` 外的 Task/TrapInfo 目标签名齐全；`new_handler` 仍可用；OS 侧接口变更表可对照。
 - **回滚/降级**：回退接口；不与旧 `Blocking`/`is_coroutine` 混用。
 
 ## C3：删除事件源，保留 `TrapWaitQueue`
@@ -77,14 +77,14 @@ applies_to:
 
 ## C4：per-CPU 栈池
 
-- **覆盖**：B3 G4；B2 S-01–S-03；S-04 仍延期。
-- **目标**：栈池按 CPU 隔离；`set_current_stack` 删除跨 CPU 检查；`take_current_stack`/`into_user` 按当前 CPU 取栈；保留调度模块对用户态 `StackHandler` 的访问。
-- **不涉及**：内核栈池（S-04）；`Context` 重写（C8）。
-- **接口影响**：无 OS 签名；`Context::into_user(ustack)` 签名不变，但 ustack 来源按 per-CPU。
-- **代码锚点**：`src/current.rs`、`src/stack/handler.rs`、`src/api.rs`。
-- **文档更新**：B2 S-01–S-03、OS 契约的栈约定。
-- **验证**：编译；单核/多核线程/协程切换；`SMP=4` 栈不跨核复用。
-- **完成标准**：每 CPU 独立锁/栈池；跨 CPU 检查删除有说明；`into_user` 取栈来源正确。
+- **覆盖**：B3 G4；B2 S-01–S-05；Q-019。
+- **目标**：用户栈池和内核栈池都按 CPU 隔离；删除 `set_current_stack` 的跨 CPU 检查；`take_current_stack`/`into_user` 按当前 CPU 取栈；删除 VVAR 中的 `KERNEL_SCHEDULER`/`KERNEL_STACKS`，改为内核私有数据；保留调度模块对用户态 `StackHandler` 的访问。
+- **不涉及**：`Context` 重写（C8）。
+- **接口影响**：无 OS 签名；`Context::into_user(ustack)` 签名不变，但 ustack 来源按 per-CPU；`KERNEL_SCHEDULER`/`KERNEL_STACKS` 不再出现在 VVAR。
+- **代码锚点**：`src/current.rs`、`src/stack/handler.rs`、`src/api.rs`、`src/main_loop.rs`。
+- **文档更新**：B2 S-01–S-05、Q-019、OS 契约的栈约定。
+- **验证**：编译；单核/多核线程/协程切换；`SMP=4` 用户/内核栈不跨核复用；VVAR 中无 `KERNEL_SCHEDULER`/`KERNEL_STACKS`。
+- **完成标准**：每 CPU 独立锁/栈池（用户 + 内核）；跨 CPU 检查删除有说明；`into_user` 取栈来源正确；内核调度器/内核栈池为私有数据。
 - **回滚/降级**：回退 per-CPU 化；保留全局锁作为临时降级。
 
 ## C5：接收队列与跨进程唤醒
@@ -120,9 +120,9 @@ applies_to:
 ## C7：handler 与子服务任务
 
 - **覆盖**：B3 G7；B2 E-04/E-05、R-02/R-03/R-06。
-- **目标**：OS 在初始化时为每个 CPU 创建并登记一个启动 handler；调度器校验登记唯一并阻塞到对应 trap 队列；handler 循环取 `TrapItem`、不阻塞；耗时/阻塞/跨 vspace 由 `TrapInfo::handle` 创建只处理一条 TrapInfo 的子服务任务；子服务任务不访问 `TrapWaitQueue`、可阻塞/中断；试图插入已满队列时 panic。
+- **目标**：OS 在初始化时为每个 CPU 创建并登记一个 handler；调度器校验登记唯一并阻塞到对应 trap 队列；handler 循环取 `TrapItem`、不阻塞；耗时/阻塞/跨 vspace 由 `TrapInfo::handle` 创建只处理一条 TrapInfo 的子服务任务；子服务任务不访问 `TrapWaitQueue`、可阻塞/中断，但从创建起属于目标 vspace、不在任务内切换 vspace；可以在一个 vspace 中创建属于另一个 vspace 的子服务任务；试图插入已满队列时 panic。
 - **不涉及**：K 创建（C6）；调度循环（C8）。
-- **接口影响**：删除 `TrapInfo::new_handler`；新增 `register_trap_handler(cpu_id, task) -> bool`，OS 创建启动 handler 后登记，调度器校验唯一并阻塞到对应 trap 队列；`handle` 不阻塞，且增加阻塞/耗时/跨地址空间时创建子服务任务的语义；`TrapItem` 含 `is_shadow`；理由：统一 OS 创建/调度器登记，固定 handler 数量。
+- **接口影响**：删除 `TrapInfo::new_handler`；新增 `register_trap_handler(cpu_id, task) -> bool`，OS 创建 handler 后登记；调度器校验唯一并阻塞到对应 trap 队列，重复/非法登记返回 `false`；`handle` 不阻塞，且增加阻塞/耗时/跨地址空间时创建子服务任务的语义；`TrapItem` 含 `is_shadow`；理由：统一 OS 创建/调度器登记，固定 handler 数量。
 - **代码锚点**：`src/schedule/trap_wait_queue.rs`、`src/interface.rs`、`src/main_loop.rs`。
 - **文档更新**：`design/trap.md`、B2、OS 契约的 TrapInfo 节。
 - **验证**：OS 每 CPU 登记一个 handler；重复登记/缺失登记可检测；handler 队列空/非空；简单 trap 内联；阻塞/跨 vspace 子服务任务；handler 数量 = CPU 数。
@@ -159,7 +159,7 @@ applies_to:
 ## C10：初始化与进程生命周期收尾
 
 - **覆盖**：B3 G10；B2 N-01–N-06、E-06/E-07。
-- **目标**：`kernel_init_main/secondary`、`process_init`、`user_init`、`process_drop` 的初始化/销毁职责收尾：K、handler 的 OS 创建与 `register_trap_handler` 登记、栈池、接收队列、idle 登记；`process_drop` 接收队列无残留；API 内部使用 `Irq` guard。
+- **目标**：`kernel_init_main/secondary`、`process_init`、`user_init`、`process_drop` 的初始化/销毁职责收尾：K、handler 初始化调用顺序（C7 已提供创建/登记接口）、栈池、接收队列、idle 登记；`process_drop` 接收队列无残留；API 内部使用 `Irq` guard。
 - **不涉及**：新功能；只做初始化/销毁和文档收尾。
 - **接口影响**：初始化顺序、`process_drop` 约定、`push_task_*` 语义；理由：前置切片的资源必须有创建/销毁路径。
 - **代码锚点**：`src/api.rs`、`src/current.rs`、`src/main_loop.rs`、`src/schedule/`、`src/stack/`。
@@ -170,13 +170,13 @@ applies_to:
 
 ## C0 评审清单
 
-- [ ] C1–C10 都写清目标、不涉及、接口影响、前置、文档、验证、完成标准、回滚；
-- [ ] 所有前置只指向更小切片；没有循环依赖；
-- [ ] 每个外部接口变化都能在 B2 找到对应项；
-- [ ] C8 不拆分；C6/C7 不先于 C2/C3；C8 不先于 C5/C6/C7；
-- [ ] 每个切片都有 OS 同步点或明确“无 OS 同步”；
-- [ ] 没有把 OS 仓代码写进切片；
-- [ ] C0 产出经评审后，才把 [0003 计划](README.md) 置为 `active`。
+- [x] C1–C10 都写清目标、不涉及、接口影响、前置、文档、验证、完成标准、回滚；
+- [x] 所有前置只指向更小切片；没有循环依赖；
+- [x] 每个外部接口变化都能在 B2 找到对应项；
+- [x] C8 不拆分；C6/C7 不先于 C2/C3；C8 不先于 C5/C6/C7；
+- [x] 每个切片都有 OS 同步点或明确“无 OS 同步”；
+- [x] 没有把 OS 仓代码写进切片；
+- [x] C0 产出经评审后，才把 [0003 计划](README.md) 置为 `active`。
 
 ## 相关文档
 

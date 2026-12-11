@@ -54,7 +54,7 @@ applies_to:
 | 恢复接口拆分 | 线程任务用 `restore_thread_context`，trap 任务用 `restore_trap_context` | 线程同特权级恢复；trap 执行 `sret`，按保存上下文决定特权级；`context_type` 选择正确 | 走查 + 外部测例 |
 | 唤醒数据 | 接收方搬运时调用 `set_wake_data(u64)`，目标任务读取 | 读到同一 `u64`；无 torn write | 外部测例 |
 | `from_task(K)` | 用户态发生的内核态 trap 传入 K；内核态被 trap 传入当前内核任务 | 两者都是 trap 上下文的内核态任务；`from_task` 不需要为 K 增加特殊分支 | 走查 |
-| `register_trap_handler` | OS 初始化时每 CPU 登记一次 | 启动 handler 数量 = CPU 数；重复登记/缺失登记可检测；不再动态增长 | 走查 |
+| `register_trap_handler(cpu_id, task) -> bool` | OS 初始化时每 CPU 登记一次 | handler 数量 = CPU 数；重复登记/缺失登记可检测；不再动态增长 | 走查 |
 
 ### G3 事件源删除
 
@@ -65,7 +65,7 @@ applies_to:
 | trap handler 唤醒 | trap 入队后 handler 被放入就绪队列 | 调度器只从就绪队列取任务，不查询事件源数组 | 走查 |
 | 用户初始化 | 调用 `user_init` | 不再初始化 `sources`；无空指针 vtable | 编译 + 走查 |
 
-### G4 用户栈池
+### G4 栈池（用户 + 内核）
 
 | 场景 | 步骤 | 期望 | 方式 |
 |---|---|---|---|
@@ -74,6 +74,8 @@ applies_to:
 | 协程切换 | 协程 `poll` 返回 `Pending` | 调度器栈/协程栈切换正确 | 外部测例 |
 | 删除跨 CPU 检查 | 搜索 `set_current_stack` | 不再检查其它 CPU 的 current_stack；per-CPU 隔离保证不复用 | 编译 + 走查 |
 | 用户态 `StackHandler` | 调度模块进入用户态前取栈 | 仍通过用户态 `StackHandler`/`get_user_data` 取用户栈，按 per-CPU 获取 | 走查 |
+| 内核栈池 per-CPU | 内核任务切换/中断路径 | 每 CPU 只操作自己的内核栈池/锁；`KERNEL_STACKS` 不再是 VVAR 共享数据 | 走查 |
+| 内核私有数据 | 初始化后搜索 `KERNEL_SCHEDULER`/`KERNEL_STACKS` | VVAR 中不再有这两个槽；内核态直接访问私有数据 | 编译 + 走查 |
 
 ### G5 接收队列
 
@@ -110,13 +112,13 @@ applies_to:
 
 | 场景 | 步骤 | 期望 | 方式 |
 |---|---|---|---|
-| 队列空 | 启动 handler 循环，队列为空 | handler 阻塞在队列上；不忙等 | 走查 |
+| 队列空 | handler 循环，队列为空 | handler 阻塞在队列上；不忙等 | 走查 |
 | 队列非空 | 入队一个 trap | 唤醒对应 CPU 的 handler；handler 取走并处理 | 走查 |
-| 每 CPU 一个 handler | `CPU_NUM=4` 初始化 | 4 个启动 handler；每个固定队列 cpuid；不新建 | 走查 |
+| 每 CPU 一个 handler | `CPU_NUM=4` 初始化 | 4 个 handler；每个固定队列 cpuid；不新建 | 走查 |
 | handler 不阻塞 | handler 处理普通 trap | 只允许阻塞在“等待 trap 队列”；不在 TrapInfo 处理中阻塞 | 走查 |
 | 子服务任务：耗时 | 耗时 trap | handler 创建一条只处理该 TrapInfo 的任务；该任务不访问 TrapWaitQueue | 走查 + 外部测例 |
 | 子服务任务：阻塞 | 可能阻塞的 trap | 同上；子服务任务可以阻塞，不受 handler 不阻塞限制 | 走查 + 外部测例 |
-| 子服务任务：跨 vspace | K.pid != `CURRENT_VSPACE` | handler 创建目标 vspace 的子服务任务；handler 不切换 vspace | 走查 + 外部测例 |
+| 子服务任务：跨 vspace | K.pid != `CURRENT_VSPACE` | handler 创建属于目标 vspace 的子服务任务（创建动作可以发生在另一个 vspace）；handler 不切换 vspace；子服务任务全程在该 vspace 运行，不在任务内切换 vspace | 走查 + 外部测例 |
 | 子服务任务生命周期 | 任务完成 | 只处理一条 TrapInfo；完成后释放/唤醒原任务；不回到 handler 队列 | 走查 |
 | 中断/普通内核任务 | `is_shadow=false` | 任意 vspace 处理；不要求切换 | 走查 |
 | TrapInfo 生命周期 | 处理过程中任务/进程表项 | 处理完成前有效；完成后 `dealloc` 一次 | 走查 |
@@ -162,7 +164,7 @@ applies_to:
 |---|---|---|---|
 | 主核初始化 | `kernel_init_main` | 创建 K、handler、栈池；登记 idle；不创建等待上下文 | 走查 |
 | 副核初始化 | `kernel_init_secondary` | 每个副核有自己的 K/handler/栈池/idle；不重复初始化调度器 | 走查 |
-| 进程初始化 | `process_init` | 接收队列清零；用户栈池 per-CPU；调度器可接收任务 | 走查 |
+| 进程初始化 | `process_init` | 接收队列清零；用户栈池 per-CPU；内核栈池由内核初始化按 per-CPU 私有数据建立；调度器可接收任务 | 走查 |
 | `user_init` | 事件源删除后 | 不再初始化 `sources`；无空 vtable | 编译 + 走查 |
 | `process_drop` | 无任务/无接收队列条目时销毁 | 进程表项最后释放；无悬挂指针 | 走查 |
 

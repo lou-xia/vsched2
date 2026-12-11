@@ -53,18 +53,18 @@ applies_to:
 |---|---|---|---|---|---|
 | R-01 | `from_task(task)`：从被 trap 的任务取 trap 信息 | 不变：传入的总是 trap 上下文的内核态任务；K 与内核态被 trap 的任务同属这一类，不需要为 K 专门改语义 | K 的上下文就是 trap 上下文；不需要区分“K 特殊语义” | `TrapInfo` 实现；OS trap 入口需要取得 K | 语义不变；Q-058 已关闭 |
 | R-02 | `handle(&self, task: Option<*const ()>)`：处理 trap | 新增不阻塞的要求，并增加对创建子服务任务的判断：内联与不耗时/不阻塞且同 vspace 时内联；耗时、阻塞或跨 vspace 时创建一条只处理该 TrapInfo 的任务 | Q-033/Q-024；任务类型见下方说明 | `TrapInfo` 实现 | 语义 |
-| R-03 | `new_handler(scheduler)`：创建 trap 处理任务；池空时也会调用 | 删除；OS 创建每个 CPU 的启动 handler，调用 `register_trap_handler(cpu_id, task)` 交给调度器；调度器校验唯一并阻塞到对应 trap 队列；之后不再创建 handler | Q-070：统一 OS 创建/调度器登记，去掉调度器侧创建回调 | OS 初始化代码；`TrapInfo` 实现 | 删除 + 新增；Q-070 |
+| R-03 | `new_handler(scheduler)`：创建 trap 处理任务；池空时也会调用 | 删除；OS 创建每个 CPU 的 handler，调用 `register_trap_handler(cpu_id, task) -> bool` 交给调度器；调度器校验唯一并阻塞到对应 trap 队列；重复/非法登记返回 `false`；之后不再创建 handler | Q-070：统一 OS 创建/调度器登记，去掉调度器侧创建回调 | OS 初始化代码；`TrapInfo` 实现 | 删除 + 新增；Q-070 |
 | R-04 | `dealloc()`：每个 `from_task` 创建的实例调用一次 | 不变 | 生命周期由调度模块管理 | `TrapInfo` 实现 | 语义 |
 | R-05 | 没有供 OS trap 入口取得 K 的接口 | 新增只读 API（暂定 `current_shadow_task() -> *mut ()`），返回当前 CPU 的 K；不放入 VVAR，不对用户态开放 | Q-058：OS 必须在调用 `trap_entry` 前把上下文保存到 K | OS trap 入口 | 新增 |
-| R-06 | 没有“一条 TrapInfo 一个任务”的创建说明 | 耗时、阻塞、跨 vspace 三种情况由 `TrapInfo::handle` 创建子服务任务；该任务只处理这一条 TrapInfo，不访问 `TrapWaitQueue`，可以阻塞/切换 vspace，不属于 handler 池 | 与启动 handler 区分；handler 不阻塞，子服务任务没有 handler 限制 | OS 的 `TrapInfo::handle` 实现 | 语义；Q-061 补充 |
+| R-06 | 没有“一条 TrapInfo 一个任务”的创建说明 | 耗时、阻塞、跨 vspace 三种情况由 `TrapInfo::handle` 创建子服务任务；该任务只处理这一条 TrapInfo，不访问 `TrapWaitQueue`，可阻塞/中断，不属于 handler 池；它从创建起属于目标 vspace，不在任务内切换 vspace，可以从一个 vspace 中创建属于另一个 vspace 的子服务任务 | 与 handler 区分；handler 不阻塞，子服务任务没有 handler 限制 | OS 的 `TrapInfo::handle` 实现 | 语义；Q-061 补充 |
 
 **说明**：启动时由 OS 创建、`register_trap_handler` 登记的 handler 与后续新建的任务不是同一类型：
 
 - handler：每 CPU 一个，启动时创建，循环从 `TrapWaitQueue` 取 TrapInfo；不阻塞；之后不再创建。
-- 子服务任务：handler 在“耗时、可能阻塞、目标 vspace 不同”三种情况下通过 `TrapInfo::handle` 创建；只负责一条 TrapInfo，不直接访问 `TrapWaitQueue`，没有 handler 的“不阻塞/不切 vspace”限制。跨 vspace trap 由这类子服务任务在目标 vspace 处理。
-- 因此删除 `TrapInfo::new_handler`；OS 负责创建/登记启动 handler，不用于创建子服务任务。
+- 子服务任务：handler 在“耗时、可能阻塞、目标 vspace 不同”三种情况下通过 `TrapInfo::handle` 创建；只负责一条 TrapInfo，不直接访问 `TrapWaitQueue`，可阻塞/中断；它从创建起属于目标 vspace，不在任务内切换 vspace。跨 vspace trap 由在目标 vspace 创建的子服务任务处理；创建动作可以发生在另一个 vspace。
+- 因此删除 `TrapInfo::new_handler`；OS 负责创建/登记 handler，不用于创建子服务任务。
 
-**说明**：R-03/R-06 已区分两种角色：启动 handler 由 OS 创建并登记；耗时/阻塞/跨 vspace 由 `TrapInfo::handle` 创建子服务任务。这样“handler 只创建一次”和“跨 vspace 新建子服务任务”不再冲突。
+**说明**：R-03/R-06 已区分两种角色：handler 由 OS 创建并登记；耗时/阻塞/跨 vspace 由 `TrapInfo::handle` 创建子服务任务。这样“handler 只创建一次”和“跨 vspace 新建子服务任务”不再冲突。
 
 ## 4. `Irq` 接口
 
@@ -84,7 +84,7 @@ applies_to:
 | E-01 | `Scheduler.sources: RwLock<Vec<EventSourceEntry, EVENT_SORCE_NUM>>` | 删除 `sources` 数组；`Scheduler` 保留 `ReadyQueue` 和 per-CPU `TrapWaitQueue` | D-003：通信队列外移，调度器不再查询事件源；trap 队列仍是调度器内部结构 | 无直接 OS 接口；初始化/`user_init` 受影响 | 删除/结构 |
 | E-02 | `schedule::event_source::{EventSource, EventSourceVtable}` | 删除模块；`ReadyQueue` 直接作为 `Scheduler` 字段和内部接口；`TrapWaitQueue` 保留为直接字段 | 事件源数组删除，但 trap 队列仍是调度器内部结构 | 无 | 删除 |
 | E-03 | `ReadyQueue` 实现 `EventSource`，通过 vtable 调用 | 直接方法：`push_task`/`pop_task`/`hightest_priority`；去掉用户态 vtable 地址翻译 | 事件源删除后不再需要跨特权级函数指针 | 无 | 结构 |
-| E-04 | `TrapWaitQueue` 是事件源；`TrapItem = (TrapInfo, Option<Task>)`；共享 `idle_handlers` | per-CPU 队列；`TrapItem { trap_info, task, is_shadow }`；每 CPU 一个启动 handler；队列满 panic | A4/Q-057/Q-061/Q-070 | `register_trap_handler`、`push_trap` 调用点 | 结构 |
+| E-04 | `TrapWaitQueue` 是事件源；`TrapItem = (TrapInfo, Option<Task>)`；共享 `idle_handlers` | per-CPU 队列；`TrapItem { trap_info, task, is_shadow }`；每 CPU 一个 handler；队列满 panic | A4/Q-057/Q-061/Q-070 | `register_trap_handler`、`push_trap` 调用点 | 结构 |
 | E-05 | `Scheduler::push_trap(trap_info, task, cpuid)` | 增加 `is_shadow`；不再更新事件源优先级，改为唤醒对应 handler；`trap_entry` 不再调用 `push_prev_task`，中断任务在入队后直接放入就绪队列 | trap 队列不计入优先级；Q-059 | `trap_entry` 调用点 | 签名/语义 |
 | E-06 | `push_task_into_process(task, pid)`：内核可把任务放入任意进程就绪队列 | 删除或限制为“只用于本进程/内核任务”；跨进程只能写接收队列 | I-01：发送方不能直接改目标就绪队列 | OS 若使用该 API 需改 | 删除/语义 |
 | E-07 | `wake(id)` / `wake_all(id, ...)` / `wake_task(id, task)`：唤醒后直接 `push_task` | 接口不变；语义限制为“仅唤醒同进程的用户任务（用户态）或内核任务（内核态）”；跨进程唤醒改用接收队列的新接口，不复用 `wake_task` | Q-041/D-005：跨进程路径需要携带目标任务+数据，不能直接推目标就绪队列 | OS 调用 `wake_task` 的语义边界 | 语义；Q-060 已关闭 |
@@ -103,14 +103,15 @@ applies_to:
 
 **说明**：发送方优先级来源不在调度模块范围内（Q-062 已关闭）：由进程自行约定，例如作为消息的一部分传递；调度模块只接收调用方给出的优先级并维护接收队列字段。
 
-## 7. 栈与 `take_current_stack`
+## 7. 栈、`take_current_stack` 与内核私有数据
 
 | 编号 | 旧 | 新 | 理由 | 受影响 OS 代码 | 级别 |
 |---|---|---|---|---|---|
 | S-01 | `STACK_HANDLER: LazyInit<SpinMutex<StackHandler>>`：用户栈池一把锁；`set_current_stack` 有跨 CPU 使用检查 | per-CPU 用户栈池/锁，例如 `[LazyInit<SpinMutex<StackHandler>>; CPU_NUM]`；删除 `set_current_stack` 的跨 CPU 检查 | I-11：栈池及同步结构必须按 CPU 隔离；跨 CPU 检查是为已解决的历史问题保留的，per-CPU 隔离后不需要 | `process_init`/`user_init` 初始化；`Task` 无需改 | 结构 |
 | S-02 | `take_current_stack` 取用户栈时锁全局 `STACK_HANDLER` | 只锁当前 CPU 的用户栈池 | 同上 | OS 的线程入口调用点不变 | 内部 |
 | S-03 | `Context::into_user(ustack)` 的 `ustack` 由 `krun_utask` 从用户态 `StackHandler` 取 | 调度模块仍要访问用户态 `StackHandler` 取栈（通过用户 vDSO 私有数据/`get_user_data`），按 per-CPU 取栈后传入 `into_user`；签名不变 | Q-035 | OS `into_user` 实现不变；用户态 `StackHandler` 仍存在 | 语义 |
-| S-04 | `KERNEL_STACKS` 全局一把锁，数组按 CPU 分槽 | 是否也改为 per-CPU 锁待定 | Q-019 延期；内核栈池不在 I-11 的“用户栈池”范围内 | 无 | 待定 |
+| S-04 | `KERNEL_STACKS` 全局一把锁，数组按 CPU 分槽 | 删除 VVAR 中的 `KERNEL_STACKS`；内核栈池改为内核私有数据并按 CPU 隔离 | Q-019：内核私有数据，用户态不可见 | 内核初始化/内核栈调用点 | 结构/私有数据 |
+| S-05 | `KERNEL_SCHEDULER` 放在 VVAR | 删除 VVAR 槽；内核调度器指针改为内核私有数据 | Q-019：内核私有数据，用户态不可见 | `kernel_init_*`/`main_loop` | 结构/私有数据 |
 
 **说明**：S-01 不是简单“给数组每个元素加锁”——`StackHandler` 的 `set_current_stack` 会跨 CPU 检查同一栈是否被占用；改成 per-CPU 后，这个跨 CPU 检查要么删除（依赖 per-CPU 隔离），要么保留一个独立的共享检查结构。B3 把它列为需要单独验证的点。
 
@@ -118,25 +119,26 @@ applies_to:
 
 | 编号 | 旧 | 新 | 理由 | 受影响 OS 代码 | 级别 |
 |---|---|---|---|---|---|
-| N-01 | `kernel_init_main/secondary` 创建 `SCHEDULER_WAIT_CONTEXT` | 删除等待上下文；创建 per-CPU K、由 OS 创建并 `register_trap_handler(cpu_id, task)` 登记 per-CPU handler、per-CPU 用户栈池（或进程初始化时创建）；OS 通过 `register_idle_task(cpu_id, task)` 登记 per-CPU idle | Q-018/Q-063/Q-070 已关闭 | 内核初始化调用点 | 语义 |
-| N-02 | `process_init` 初始化用户调度器和用户栈池 | 增加接收队列初始化/清零；栈池改为 per-CPU | 接收队列生命周期与进程相同 | OS 进程创建代码 | 语义 |
+| N-01 | `kernel_init_main/secondary` 创建 `SCHEDULER_WAIT_CONTEXT` | 删除等待上下文；创建 per-CPU K、由 OS 创建并 `register_trap_handler(cpu_id, task) -> bool` 登记 per-CPU handler、per-CPU 栈池（用户/内核；内核栈池为私有数据）；删除 VVAR 中的 `KERNEL_SCHEDULER`/`KERNEL_STACKS`；OS 通过 `register_idle_task(cpu_id, task)` 登记 per-CPU idle | Q-018/Q-019/Q-063/Q-070 已关闭 | 内核初始化调用点 | 语义 |
+| N-02 | `process_init` 初始化用户调度器和用户栈池 | 增加接收队列初始化/清零；用户栈池改为 per-CPU | 接收队列生命周期与进程相同；内核栈池由 N-01 处理 | OS 进程创建代码 | 语义 |
 | N-03 | `user_init` 初始化事件源 | 事件源删除后不再需要；是否与 `process_init` 合并由 Q-047 决定 | D-003 | OS 进程创建代码 | 语义 |
 | N-04 | `process_drop` 注销进程表项 | 增加“接收队列无残留条目/无引用”的约定 | Q-056 生命周期 | OS 进程销毁代码 | 语义 |
 | N-05 | `push_task_into_current`/`push_task`/`push_task_into_process` 文档只要求调用者关中断 | API 内部使用 `Irq` guard 关中断 | outside-loop-apis 已决定本轮 API 内关中断；Q-055 | OS 调用点不再需要额外关中断 | 语义 |
 | N-06 | 没有 idle 任务的登记接口 | 新增 `register_idle_task(cpu_id: usize, task: *const ()) -> bool`；OS 创建 pid=0、循环 `wfi`、独立内核栈的 idle Task 后登记；调度器保存 per-CPU 指针 | Q-063/Q-069：OS 创建、调度器管理；只在内核设置 | 内核初始化调用点 | 新增 |
 
-**说明**：N-01 的 per-CPU 用户栈池到底在 `kernel_init_*` 还是 `process_init` 创建，取决于它属于内核私有数据还是用户 vDSO 私有数据。I-11 说“由调度模块管理、按 per-CPU 获取”，没有说存放位置；B3 把它列为依赖项。
+**说明**：N-01 的 per-CPU 栈池到底在 `kernel_init_*` 还是 `process_init` 创建，取决于它属于内核私有数据还是用户 vDSO 私有数据。Q-019 已决定内核调度器和内核栈池改为内核私有数据；I-11 说“由调度模块管理、按 per-CPU 获取”，没有说存放位置；B3 把它列为依赖项。
 
 ## 已关闭的设计缺口
 
 | Q | 结论 | 详见 |
 |---|---|---|
+| Q-019 | 删除 VVAR 中的 `KERNEL_SCHEDULER`/`KERNEL_STACKS`；内核调度器和内核栈池改为内核私有数据；用户态不可见 | [设计·trap](../../design/trap.md)、[Q-019](../../questions.md) |
 | Q-058 | K 存放在内核私有数据；新增只读接口 `current_shadow_task() -> *mut ()` 供 OS trap 入口取得 K，不放入 VVAR | [kernel-shadow-task.md](../../design/kernel-shadow-task.md)、[questions.md](../../questions.md) |
 | Q-059 | `trap_entry` 不再统一进入 `push_prev_task`；中断任务入队后直接放入就绪队列，参数 2 直接进入 `kschedule` | [scheduling-loop/design.md](../../design/scheduling-loop/design.md)、commit `841d97a` |
 | Q-062 | 本次调度模块不规定发送方如何取得优先级；由进程自行约定（例如作为消息的一部分） | [cross-process-wake.md](../../design/cross-process-wake.md#优先级更新协议) |
 | Q-060 | `Task::set_wake_data(u64)`，不提供 getter，任务从 TCB 读取；单次原子写 | [cross-process-wake.md](../../design/cross-process-wake.md)、[communication.md](../../design/communication.md) |
-| Q-061 | 启动 handler 的 `new_handler` 部分由 Q-070 取代；每 CPU 一个、循环取 TrapInfo、不阻塞；子服务任务由 `TrapInfo::handle` 创建，不属于 handler 池、不访问队列 | [trap.md](../../design/trap.md)、[scheduling-loop/design.md](../../design/scheduling-loop/design.md) |
-| Q-070 | OS 创建每 CPU 启动 handler，调用 `register_trap_handler(cpu_id, task)` 登记；删除 `TrapInfo::new_handler` | [trap.md](../../design/trap.md)、[c0-slices.md](../../plans/0003-scheduler-refactor/c0-slices.md) |
+| Q-061 | handler 创建（`new_handler`）部分由 Q-070 取代；每 CPU 一个、循环取 TrapInfo、不阻塞；子服务任务由 `TrapInfo::handle` 创建，不属于 handler 池、不访问队列 | [trap.md](../../design/trap.md)、[scheduling-loop/design.md](../../design/scheduling-loop/design.md) |
+| Q-070 | OS 创建每 CPU handler，调用 `register_trap_handler(cpu_id, task) -> bool` 登记；删除 `TrapInfo::new_handler` | [trap.md](../../design/trap.md)、[c0-slices.md](../../plans/0003-scheduler-refactor/c0-slices.md) |
 | Q-063 | OS 通过 `register_idle_task(cpu_id, task)` 创建并登记 per-CPU idle；调度器管理选择；idle 不进就绪/阻塞队列、不贡献优先级；无任务时才选 idle | [concurrency-and-idle.md](../../design/concurrency-and-idle.md)、[scheduling-loop/design.md](../../design/scheduling-loop/design.md) |
 | Q-069 | 仅内核设置 idle；每个 CPU 一个内核 idle 任务，用户进程/每进程每 CPU 不设 idle | [concurrency-and-idle.md](../../design/concurrency-and-idle.md) |
 | Q-066 | K 完成先写结果、置 Ready，不进入就绪队列；直接恢复；跨核不主动通知，目标核由时钟中断唤醒 | [concurrency-and-idle.md](../../design/concurrency-and-idle.md) |
@@ -148,7 +150,7 @@ applies_to:
 
 - 真正会改变 OS 代码的接口有 5 组：`Task`（T-01/T-02/T-03/T-07/T-08）、`Context`（C-01/C-02）、`TrapInfo`（R-01/R-03/R-05/R-06）、`Irq`（I-01/I-02）、初始化/唤醒 API（N-01–N-06、E-06/E-07）。
 - 内部结构变更集中在事件源删除、trap 队列重写、接收队列新增、per-CPU 栈池；它们本身不改 OS 签名，但会改变调用顺序和初始化时机。
-- Q-058–Q-067、Q-069–Q-070 已全部关闭：K 通过 `current_shadow_task()` 获取；`trap_entry` 不再调用 `push_prev_task`；`Task` 恢复接口拆分；发送方优先级来源由进程约定；启动 handler 由 OS 创建并登记；idle 由 OS 登记、调度器管理；接收队列布局已定。
+- Q-058–Q-067、Q-069–Q-070 已全部关闭：K 通过 `current_shadow_task()` 获取；`trap_entry` 不再调用 `push_prev_task`；`Task` 恢复接口拆分；发送方优先级来源由进程约定；handler 由 OS 创建并登记；idle 由 OS 登记、调度器管理；接收队列布局已定。
 - `design/` 已按用户确认标为 `decided`。
 
 ## 相关文档

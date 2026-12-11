@@ -70,6 +70,7 @@ applies_to:
 - **Q-048**：使用影子任务和跨进程唤醒后，每个调度器只访问自身任务字段，不需要解决 `TaskVirtImpl` 多态。
 - **Q-050**：循环外 API 已审计；K 槽由 handler 参数传递、休眠 CPU 由时钟中断唤醒、handler 队列 cpuid 固定。
 - **Q-053 + Q-054**：本次不实现完全无锁化，不修改多步状态更新。
+- **Q-019**：删除 VVAR 中的 `KERNEL_SCHEDULER`/`KERNEL_STACKS`，内核调度器/内核栈池改为内核私有数据。
 
 ## 已知限制
 

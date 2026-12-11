@@ -52,7 +52,7 @@ status: draft
 | 普通用户任务 U | OS/用户运行时实现本域 `Task`，TCB 与用户数据留在其所属域 | 用户调度器选择；普通线程/协程由 `run_task` 恢复 |
 | 普通内核任务 T | 内核实现 `Task`；可带目标进程 pid | 内核调度器选择；包括原内核任务的中断现场恢复 |
 | 用户执行被 trap | 完整中断现场交给内核私有 per-CPU K，不覆盖 U 的保存区域 | K 不入就绪队列；处理完成后 `run_shadow_task` 恢复被打断位置 |
-| `trap_handler` | OS 初始化时创建、`register_trap_handler(cpu_id, task)` 登记的独立内核任务，固定消费队列 cpuid | 正常内核任务选择；不因每个请求重新创建 handler |
+| `trap_handler` | OS 初始化时创建、`register_trap_handler(cpu_id, task) -> bool` 登记的独立内核任务，固定消费队列 cpuid | 正常内核任务选择；不因每个请求重新创建 handler |
 | 子服务任务 | handler 因耗时、阻塞或目标地址空间不符而创建的内核任务 | 正常调度；完成时通知明确的等待对象 |
 | idle 任务 | 承载 CPU 无可执行工作时的内核等待执行流（Q-018） | 不等于原任务阻塞，也不继续使用旧等待上下文 |
 

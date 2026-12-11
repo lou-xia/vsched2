@@ -124,7 +124,7 @@ applies_to:
 | N-03 | `user_init` 初始化事件源 | 事件源删除后不再需要；是否与 `process_init` 合并由 Q-047 决定 | D-003 | OS 进程创建代码 | 语义 |
 | N-04 | `process_drop` 注销进程表项 | 增加“接收队列无残留条目/无引用”的约定 | Q-056 生命周期 | OS 进程销毁代码 | 语义 |
 | N-05 | `push_task_into_current`/`push_task`/`push_task_into_process` 文档只要求调用者关中断 | API 内部使用 `Irq` guard 关中断 | outside-loop-apis 已决定本轮 API 内关中断；Q-055 | OS 调用点不再需要额外关中断 | 语义 |
-| N-06 | 没有 idle 任务的登记接口 | 新增 `register_idle_task(cpu_id: usize, task: *const ()) -> bool`；OS 创建 pid=0、循环 `wfi`、独立内核栈的 idle Task 后登记；调度器保存 per-CPU 指针 | Q-063/Q-069：OS 创建、调度器管理；只在内核设置 | 内核初始化调用点 | 新增 |
+| N-06 | 没有 idle 任务的登记接口 | 新增 `register_idle_task(cpu_id: usize, task: *const ()) -> bool`；OS 使用调度模块提供的 idle 入口创建 pid=0、独立内核栈的 idle Task（入口包含 `wfi`）后登记；调度器保存 per-CPU 指针 | Q-063/Q-069：OS 创建、调度器管理；只在内核设置 | 内核初始化调用点 | 新增 |
 
 **说明**：N-01 的 per-CPU 栈池到底在 `kernel_init_*` 还是 `process_init` 创建，取决于它属于内核私有数据还是用户 vDSO 私有数据。Q-019 已决定内核调度器和内核栈池改为内核私有数据；I-11 说“由调度模块管理、按 per-CPU 获取”，没有说存放位置；B3 把它列为依赖项。
 

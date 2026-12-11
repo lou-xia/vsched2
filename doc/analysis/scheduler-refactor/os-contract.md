@@ -11,7 +11,7 @@ applies_to:
 
 # 调度器侧 OS 契约
 
-> 本文只列 **vsched2** 为适配 async-os 必须提供/保证的接口、ABI 和验证边界；OS 仓的具体改动见 [async-os 适配改动清单](../../../../async-os/docs/analysis/os-adaptation/required-changes.md)。两份分析分开评审，未来计划也分开。
+> 职责边界与信任模型见 [design/os-boundary.md](../../design/os-boundary.md)；本文只列 **vsched2** 为适配 async-os 必须提供/保证的接口、ABI 和验证边界；OS 仓的具体改动见 [async-os 适配改动清单](../../../../async-os/docs/analysis/os-adaptation/required-changes.md)。两份分析分开评审，未来计划也分开。
 
 ## 1. vDSO 生成与 vtable ABI
 
@@ -80,7 +80,7 @@ applies_to:
 
 | 契约 | 内容 |
 |---|---|
-| 创建 | OS 创建 pid=0、循环 `wfi`、独立内核栈的 Task；`register_idle_task(cpu_id, task)` 登记 |
+| 创建 | OS 使用调度模块提供的 idle 入口创建 pid=0、独立内核栈的 Task；`register_idle_task(cpu_id, task)` 登记；`wfi` 循环由调度模块的 idle 入口实现 |
 | 存储 | 调度器保存 per-CPU idle 指针；只在内核设置（Q-069） |
 | 选择 | K `Ready` 优先；K `Blocked`/`Running` 下无就绪/接收任务时选 idle；用户调度器空时 `into_kernel` 后选 idle |
 | 队列 | idle 不进就绪/阻塞队列、不贡献优先级 |

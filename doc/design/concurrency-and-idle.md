@@ -61,7 +61,7 @@ K_i 未完成时，本核不能运行用户任务。因此，`trap_handler`（�
 ### 任务、创建与存储
 
 - 每个 CPU 一个内核 idle 任务；**只在内核设置**，不为用户进程或用户态中断创建 idle（Q-069）。
-- OS 创建 idle `Task`（循环 `wfi`，独立内核栈，pid = 0），在初始化时通过 `register_idle_task(cpu_id, task)` 登记；调度器保存 per-CPU 指针，任务和栈保留到 CPU 下线。
+- OS 使用调度模块提供的 idle 入口创建 idle `Task`（独立内核栈，pid = 0），在初始化时通过 `register_idle_task(cpu_id, task)` 登记；idle 入口包含 `wfi` 循环；调度器保存 per-CPU 指针，任务和栈保留到 CPU 下线。
 - **I-04**：idle 不进普通就绪队列或阻塞队列，不贡献最高优先级；K_i 为 `Ready` 时先恢复 K_i；只有就绪队列和接收队列都取不到任务时才选 idle。
 - idle 只在内核态运行；用户调度器没有任务时进入内核，由内核调度器选择 idle，不在用户态直接运行内核 idle 任务。
 - idle 使用 OS 保证有效的内核映射，`CURRENT_VSPACE` 与实际页表一致；之后恢复 K_i 时仍回到原地址空间。

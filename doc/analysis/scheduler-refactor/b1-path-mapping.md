@@ -191,7 +191,7 @@ applies_to:
 | 项 | 内容 |
 |---|---|
 | 现行实现 | `wait_for_runnable_task` 使用 `SCHEDULER_WAIT_CONTEXT` 作为等待上下文，设置 `IS_SLEEPING`，二次检查无任务后 `wait_irqs()`（`wfi`）。[main_loop.rs:438](../../../src/main_loop.rs#L438)、[current.rs:31](../../../src/current.rs#L31) |
-| 目标设计 | 不使用 `SCHEDULER_WAIT_CONTEXT`；OS 通过 `register_idle_task(cpu_id, task)` 创建/登记 per-CPU 内核 idle 任务（pid=0，循环 `wfi`，独立内核栈），调度器保存并管理；idle 不进就绪/阻塞队列、不贡献优先级；就绪队列和接收队列都取不到任务时选 idle；用户调度器取不到任务时 `into_kernel`，由内核选 idle。[concurrency-and-idle.md](../../design/concurrency-and-idle.md) |
+| 目标设计 | 不使用 `SCHEDULER_WAIT_CONTEXT`；OS 使用调度模块提供的 idle 入口创建/登记 per-CPU 内核 idle 任务（pid=0，入口包含 `wfi`，独立内核栈），调度器保存并管理；idle 不进就绪/阻塞队列、不贡献优先级；就绪队列和接收队列都取不到任务时选 idle；用户调度器取不到任务时 `into_kernel`，由内核选 idle。[concurrency-and-idle.md](../../design/concurrency-and-idle.md) |
 | 差异 | `冲突`（删除等待上下文/`IS_SLEEPING`）且 `缺失`（idle 创建/登记/选择、trap_entry 的 K/idle 例外）。 |
 | 受影响接口 | `SCHEDULER_WAIT_CONTEXT`、`IS_SLEEPING`、`wait_irqs`、`register_idle_task`、初始化、`kschedule`/`uschedule`。 |
 | 关联 Q | Q-063/Q-069 已关闭。 |

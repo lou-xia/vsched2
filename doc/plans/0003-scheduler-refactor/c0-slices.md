@@ -147,7 +147,7 @@ applies_to:
 ## C9：idle 登记与选择
 
 - **覆盖**：B3 G9；B2 N-01/N-06。
-- **目标**：删除 `SCHEDULER_WAIT_CONTEXT`；新增 `register_idle_task(cpu_id, task) -> bool`；OS 创建 per-CPU pid=0 内核 idle；调度器保存并管理选择；就绪/接收队列都空时选 idle；`trap_entry` 对 K/idle 的 Ready 跳过就绪队列；只在内核设置。
+- **目标**：删除 `SCHEDULER_WAIT_CONTEXT`；新增 `register_idle_task(cpu_id, task) -> bool`；OS 使用调度模块提供的 idle 入口创建 per-CPU pid=0 内核 idle；调度器保存并管理选择；就绪/接收队列都空时选 idle；`trap_entry` 对 K/idle 的 Ready 跳过就绪队列；只在内核设置。
 - **不涉及**：用户 idle；进程生命周期（C10）。
 - **接口影响**：新增 `register_idle_task`；理由：OS 创建、调度器选择；idle 不进队列/不贡献优先级。
 - **代码锚点**：`src/main_loop.rs`、`src/current.rs`、`src/api.rs`。

@@ -19,7 +19,7 @@ idle 任务用于承载“CPU 没有可执行工作”时的内核等待执行�
 
 - idle 任务由**调度器管理**，不按普通任务处理。
 - 每个 CPU 一个内核 idle 任务；只在内核设置，不为用户进程或用户态中断创建 idle（Q-069）。
-- OS 创建 idle `Task`：pid = 0、独立内核栈、循环执行平台等待（如 `wfi`）；初始化时通过 `register_idle_task(cpu_id, task)` 登记。
+- OS 使用调度模块提供的 idle 入口创建 idle `Task`：pid = 0、独立内核栈；idle 入口包含平台等待循环（如 `wfi`）；初始化时通过 `register_idle_task(cpu_id, task)` 登记。
 - 调度器保存 per-CPU 的 idle 指针，负责选择、恢复和生命周期管理；任务和栈保留到 CPU 下线。
 - idle 不进入普通就绪队列或阻塞队列，不贡献最高优先级。
 - 选择顺序：K_i 为 `Ready` 时先恢复 K_i；否则只有就绪队列和接收队列都取不到任务时才选择 idle。

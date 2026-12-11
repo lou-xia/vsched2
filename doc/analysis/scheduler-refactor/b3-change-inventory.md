@@ -26,17 +26,19 @@ applies_to:
 
 | 组 | 内容 | 主要代码锚点 | 前置 | 可并行 | 独立编译/验证 | 外部接口评审 |
 |---|---|---|---|---|---|---|
-| G0 | 设计已收束：Q-019、Q-058–Q-067、Q-069–Q-071 全部关闭，A 阶段 design 标 `decided`；合入的 task-model 是补充材料，不属于 C 前置；无剩余阻塞 Q | `design/`、`questions.md` | — | — | 不涉及代码 | 无 |
+| G0 | 设计已收束：Q-019、Q-058–Q-067、Q-069–Q-075 全部关闭，A 阶段 design 标 `decided`；合入的 task-model 是补充材料，不属于 C 前置；无剩余阻塞 Q | `design/`、`questions.md` | — | — | 不涉及代码 | 无 |
 | G1 | `Irq` interface 与共享代码替换 | [interface.rs:72](../../../src/interface.rs#L72)、[api.rs:436](../../../src/api.rs#L436)、[main_loop.rs:787](../../../src/main_loop.rs#L787)、[trap_wait_queue.rs:117](../../../src/schedule/trap_wait_queue.rs#L117) | G0 | 与 G4 可并行（G4 先用现有 IRQ，G1 后替换） | 可编译；用户态 no-op / 内核态嵌套 restore 可走查 | I-01/I-02/I-04 |
 | G2 | `Task`/`TrapInfo` 接口基线：`usize` IRQ state、删除 `Blocking`、`context_type` 取代 `is_coroutine`、`restore_*` 拆分、`set_wake_data`、`from_task`（K 不特殊）；`new_handler` 删除与 `register_trap_handler` 新增在 G7 完成，以保持 C2 到 C7 可运行 | [interface.rs:226](../../../src/interface.rs#L226)、[interface.rs:129](../../../src/interface.rs#L129)、[block_queue.rs:313](../../../src/block_and_wake/block_queue.rs#L313) | G1 | 与 G3 可并行 | 只改接口会破坏 OS 适配；需与 OS 桩一起编译，不能独立运行 | T-02/T-03/T-07/T-08/R-01 |
 | G3 | 删除事件源 `sources` 数组；`Scheduler` 保留 `ReadyQueue`；per-CPU `TrapWaitQueue` 移到内核私有状态；`ReadyQueue` 去 vtable | [scheduler.rs:52](../../../src/schedule/scheduler.rs#L52)、[scheduler.rs:102](../../../src/schedule/scheduler.rs#L102)、[event_source.rs:119](../../../src/schedule/event_source.rs#L119)、[ready_queue.rs:69](../../../src/schedule/ready_queue.rs#L69) | G1 | 与 G2 可并行 | 可编译；基本调度/就绪队列可走查；trap 队列保留 | 无 OS 签名变化；`user_init` 受影响 |
 | G4 | 全部栈池 per-CPU 同步；删除 `set_current_stack` 的跨 CPU 检查；删除 VVAR 中的 `KERNEL_SCHEDULER`/`KERNEL_STACKS`，改为内核私有数据；保留调度模块对用户态 `StackHandler` 的访问 | [current.rs:126](../../../src/current.rs#L126)、[stack/handler.rs:92](../../../src/stack/handler.rs#L92)、[api.rs:414](../../../src/api.rs#L414)、[main_loop.rs:69](../../../src/main_loop.rs#L69) | G0 | 与 G1 可并行 | 可编译；线程/协程/多核栈切换可走查 | S-01/S-03/S-04/S-05（结构，非 OS 签名） |
 | G5 | 接收队列：VVAR 布局、`ReceiveQueue`、新的跨进程唤醒接口、`Task::set_wake_data`；`wake`/`wake_task` 语义限制为同进程/内核任务 | [block_queue.rs:288](../../../src/block_and_wake/block_queue.rs#L288)、[current.rs:24](../../../src/current.rs#L24)、[cross-process-wake.md](../../design/cross-process-wake.md) | G2、G3 | 与 G6 可并行 | 需要合成生产者/消费者场景；仓库内无自动测试 | T-03、E-07/E-08 |
-| G6 | 影子任务 K：per-CPU K、`current_shadow_task()`、用户态发生的内核态 trap 入口、`run_shadow_task`、K 的地址空间切换、跨核完成由时钟中断唤醒（Q-066） | [main_loop.rs:54](../../../src/main_loop.rs#L54)、[main_loop.rs:368](../../../src/main_loop.rs#L368)、[kernel-shadow-task.md](../../design/kernel-shadow-task.md) | G1、G2、G3 | 与 G5 可并行 | 用户 trap 场景可走查；OS trap 入口通过 `current_shadow_task()` 保存到 K | R-01/R-05、C-01 |
-| G7 | trap 队列/handler 重写：handler 循环取 TrapInfo；耗时/阻塞/跨 vspace 三种情况创建子服务任务；子服务任务不访问队列、可阻塞/中断，但不切 vspace，属于目标 vspace；可以从一个 vspace 中创建属于另一个 vspace 的子服务任务 | [trap_wait_queue.rs:39](../../../src/schedule/trap_wait_queue.rs#L39)、[trap_wait_queue.rs:114](../../../src/schedule/trap_wait_queue.rs#L114)、[trap.md](../../design/trap.md) | G3、G6 | 与 G5 的 OS 侧可并行 | handler 队列空/非空、子服务任务、跨 vspace 可走查 | R-03/R-06、E-04/E-05 |
+| G6 | 影子任务 K：OS 创建 per-CPU K 并 `register_shadow_task()`、`current_shadow_task()`、用户态发生的内核态 trap 入口、`run_shadow_task`、K 的地址空间切换、跨核完成由时钟中断唤醒（Q-066/Q-072） | [main_loop.rs:54](../../../src/main_loop.rs#L54)、[main_loop.rs:368](../../../src/main_loop.rs#L368)、[kernel-shadow-task.md](../../design/kernel-shadow-task.md) | G1、G2、G3 | 与 G5 可并行 | 用户 trap 场景可走查；OS trap 入口通过 `current_shadow_task()` 保存到 K | R-01/R-05、C-01 |
+| G7 | trap 队列/handler 重写：handler 循环取 TrapInfo；调用 `TrapInfo::handle` 并按 0/1/-1 决定唤醒责任；耗时/阻塞/跨 vspace 三种情况创建子服务任务；子服务任务不访问队列、可阻塞/中断，但不切 vspace，属于目标 vspace；可以从一个 vspace 中创建属于另一个 vspace 的子服务任务 | [trap_wait_queue.rs:39](../../../src/schedule/trap_wait_queue.rs#L39)、[trap_wait_queue.rs:114](../../../src/schedule/trap_wait_queue.rs#L114)、[trap.md](../../design/trap.md) | G3、G6 | 与 G5 的 OS 侧可并行 | handler 队列空/非空、子服务任务、跨 vspace 可走查 | R-03/R-06、E-04/E-05 |
 | G8 | `kschedule`/`uschedule` 重构 + 优先级合并 + `Context`/汇编：任务只从就绪队列取；从 `kschedule` 进入也走 `uschedule` 第 1 步搬运（Q-067）；`into_user` 进入 `uschedule`；删除 `into_user_context`/`utok_schedule`/`krun_utask` | [main_loop.rs:391](../../../src/main_loop.rs#L391)、[main_loop.rs:555](../../../src/main_loop.rs#L555)、[main_loop.rs:623](../../../src/main_loop.rs#L623)、[arch/riscv.rs:294](../../../src/arch/riscv.rs#L294) | G2、G3、G4、G5、G6、G7 | 与 G9/G10 不可并行（它们依赖 G8） | 单核/多核调度、K 恢复、用户/内核切换可走查 | C-01/C-02/C-03、P-01–P-04 |
-| G9 | 删除 `SCHEDULER_WAIT_CONTEXT`；OS 通过 `register_idle_task` 登记 per-CPU idle，调度器保存并管理选择；就绪/接收队列都空时选 idle；trap_entry 对 K/idle 的 Ready 跳过就绪队列 | [main_loop.rs:438](../../../src/main_loop.rs#L438)、[current.rs:31](../../../src/current.rs#L31)、[api.rs:50](../../../src/api.rs#L50) | G8 | 无 | 无任务/WFI/时钟中断唤醒、K/idle 不入队可走查 | N-01/N-06 |
+| G9 | 删除 `SCHEDULER_WAIT_CONTEXT`；OS 使用 `api::idle_entry()` 创建并 `register_idle_task` 登记 per-CPU idle，调度器保存并管理选择；就绪/接收队列都空时选 idle；trap_entry 对 K/idle 的 Ready 跳过就绪队列 | [main_loop.rs:438](../../../src/main_loop.rs#L438)、[current.rs:31](../../../src/current.rs#L31)、[api.rs:50](../../../src/api.rs#L50) | G8 | 无 | 无任务/WFI/时钟中断唤醒、K/idle 不入队可走查 | N-01/N-06 |
 | G10 | 初始化/进程生命周期：K、handler、栈池、接收队列、`process_drop` 约定；删除 `KERNEL_SCHEDULER`/`KERNEL_STACKS` 的 VVAR 槽 | [api.rs:41](../../../src/api.rs#L41)、[api.rs:153](../../../src/api.rs#L153)、[api.rs:185](../../../src/api.rs#L185) | G1–G9 | 最后 | 初始化顺序/重复初始化/销毁可走查 | N-01–N-06 |
+
+> C3–C6 是中间态：不依赖 OS handler 测例；`new_handler` 可为空实现/占位，trap 端到端处理在 G7/C7 恢复（Q-073）。
 
 ## 依赖关系
 
@@ -72,7 +74,7 @@ G0 设计已收束
 | G3 | 能 | 能（基本就绪队列调度） | trap 队列保留，handler 仍走旧路径直到 G7 |
 | G4 | 能 | 能（栈池/多核切换） | 完整验证需要 G1 的 IRQ 替换 |
 | G5 | 能 | 需要合成生产者/消费者 | 仓库内无自动测试；依赖 G2 的唤醒数据接口 |
-| G6 | 能 | 能（用户 trap 场景） | 需要 OS trap 入口通过 `current_shadow_task()` 取得 K |
+| G6 | 能 | 能（K 保存/入口走查；不要求 handler 处理） | 需要 OS 创建/登记 K，并通过 `current_shadow_task()` 取得 K |
 | G7 | 能 | 能（handler/子服务任务/跨 vspace） | 依赖 G6 的 `is_shadow` 与 K 路径 |
 | G8 | 能 | 能（单核/多核调度、K 恢复、用户/内核切换） | 依赖 G2/G3/G4/G5/G6/G7；与 `Context`/汇编一起改 |
 | G9 | 能 | 能（空闲/WFI/timer 唤醒、K/idle 不入队） | 依赖 G8；idle 由 OS 创建并登记 |
@@ -106,7 +108,7 @@ G0 设计已收束
 - G2 的 `from_task(K)` 不特殊：K 是 trap 上下文的内核态任务，与内核态被 trap 的任务同类。
 - G3/G7 保留 `TrapWaitQueue`；删除事件源 `sources` 不等于删除 trap 队列。
 - G4 删除跨 CPU 栈使用检查，因为 per-CPU 栈池 + 每 CPU 独立同步已经解决它要排查的历史问题。
-- G9 的 idle 由 OS 通过 `register_idle_task` 创建并登记，调度器只管理选择；`trap_entry` 的 Ready 例外从“K”扩展为“K 或 idle”。
+- G9 的 idle 由 OS 使用 `api::idle_entry()` 创建并通过 `register_idle_task` 登记，调度器只管理选择；`trap_entry` 的 Ready 例外从“K”扩展为“K 或 idle”。
 - G8 中 `wake`/`wake_task` 不改签名，只限制语义；跨进程走 G5 的新接口。
 
 ## 相关文档

@@ -48,9 +48,9 @@ applies_to:
 | 项 | 内容 |
 |---|---|
 | 现行实现 | 用户态进入内核态 trap 后，现行代码按 `privilege == 0` 当作内核任务处理；没有 K，也没有 `IN_KERNEL == false` 分支。[main_loop.rs:63](../../../src/main_loop.rs#L63) |
-| 目标设计 | 先读取更新前的 `IN_KERNEL`（表示 trap 发生前的特权级）；参数 0/1 且 `IN_KERNEL == false` 时，把上下文保存到 per-CPU K；`CURRENT_TASK = K`，`K.pid = U.pid`，`IN_KERNEL = true`，K 状态 `Blocked`；入队 `TrapItem(is_shadow = true)`，唤醒 handler。[scheduling-loop/design.md:101](../../design/scheduling-loop/design.md) |
+| 目标设计 | OS trap 入口先取得 trap 发生前的特权级：汇编入口只能从 trap 上下文的寄存器位取得（如 `sstatus.SPP`），Rust 入口可直接使用 `IN_KERNEL` 或等价上下文；参数 0/1 且该值表示 trap 发生前处于用户态（`IN_KERNEL == false`）时，把上下文保存到 per-CPU K；`CURRENT_TASK = K`，`K.pid = U.pid`，`IN_KERNEL = true`，K 状态 `Blocked`；入队 `TrapItem(is_shadow = true)`，唤醒 handler。[scheduling-loop/design.md:101](../../design/scheduling-loop/design.md) |
 | 差异 | `缺失`。用户态发生的内核态 trap 与“内核态自身被 trap”不同，现行路径没有区分；K 的取得、`is_shadow`、handler 唤醒都没有实现。 |
-| 受影响接口 | `TrapInfo::from_task` 的入参是 K（K 也是 trap 上下文的内核态任务，不需要为 K 改语义）；OS trap 入口需要取得 K；`Task::pid/set_pid`；`Context`/汇编入口。 |
+| 受影响接口 | `register_shadow_task`/`current_shadow_task`；`TrapInfo::from_task` 的入参是 K（K 也是 trap 上下文的内核态任务，不需要为 K 改语义）；`Task::pid/set_pid`；`Context`/汇编入口。 |
 | 关联 Q | Q-058 已关闭（OS 通过 `current_shadow_task()` 取得 K）；Q-061/Q-070 已关闭（handler 由 OS 创建并登记，只在启动时创建）。 |
 
 ### P-02 内核态同步 trap / 异常
@@ -124,7 +124,7 @@ applies_to:
 | 项 | 内容 |
 |---|---|
 | 现行实现 | `TrapWaitQueue` 是事件源；共享 `idle_handlers` 阻塞队列，池空时调用 `TrapInfo::new_handler` 新建；handler 按运行时的 `cpu_id()` 选择队列；处理前 `handler.set_pid(pid)` 并 `switch_vspace(pid)`；处理后按任务状态置 `Ready`/`Exited` 并放回任务所属调度器。[trap_wait_queue.rs:114](../../../src/schedule/trap_wait_queue.rs#L114)、[trap_wait_queue.rs:201](../../../src/schedule/trap_wait_queue.rs#L201) |
-| 目标设计 | 每 CPU 一个 handler，只在初始化时创建；handler 循环从固定 cpuid 的队列取 trap、不阻塞；不调用 `switch_vspace`；耗时/阻塞/跨 vspace 时创建属于目标 vspace 的子服务任务（子服务任务不切 vspace；创建动作可以发生在另一个 vspace）；完成后 K `Ready`。[trap.md:34](../../design/trap.md)、[scheduling-loop/design.md:203](../../design/scheduling-loop/design.md) |
+| 目标设计 | 每 CPU 一个 handler，只在初始化时创建；handler 循环从固定 cpuid 的队列取 trap、不阻塞；不调用 `switch_vspace`；调用 `TrapInfo::handle`：返回 0 时 handler 唤醒；返回 1 时已委派、handler 不唤醒；返回 -1 时暂时 panic；耗时/阻塞/跨 vspace 由 handle 创建属于目标 vspace 的子服务任务（子服务任务不切 vspace；创建动作可以发生在另一个 vspace）。[trap.md:34](../../design/trap.md)、[scheduling-loop/design.md:203](../../design/scheduling-loop/design.md) |
 | 差异 | `冲突`。共享池/动态创建、运行时选队列、handler 内切换 vspace、`TrapItem` 无 `is_shadow` 都与目标相反。 |
 | 受影响接口 | `register_trap_handler`、`TrapItem`、`Scheduler::push_trap`、`switch_vspace`、`Task::pid/set_pid`。 |
 | 关联 Q | Q-058/Q-061/Q-070 已关闭。 |
@@ -191,9 +191,9 @@ applies_to:
 | 项 | 内容 |
 |---|---|
 | 现行实现 | `wait_for_runnable_task` 使用 `SCHEDULER_WAIT_CONTEXT` 作为等待上下文，设置 `IS_SLEEPING`，二次检查无任务后 `wait_irqs()`（`wfi`）。[main_loop.rs:438](../../../src/main_loop.rs#L438)、[current.rs:31](../../../src/current.rs#L31) |
-| 目标设计 | 不使用 `SCHEDULER_WAIT_CONTEXT`；OS 使用调度模块提供的 idle 入口创建/登记 per-CPU 内核 idle 任务（pid=0，入口包含 `wfi`，独立内核栈），调度器保存并管理；idle 不进就绪/阻塞队列、不贡献优先级；就绪队列和接收队列都取不到任务时选 idle；用户调度器取不到任务时 `into_kernel`，由内核选 idle。[concurrency-and-idle.md](../../design/concurrency-and-idle.md) |
+| 目标设计 | 不使用 `SCHEDULER_WAIT_CONTEXT`；OS 使用 `api::idle_entry()` 创建并 `register_idle_task` 登记 per-CPU 内核 idle 任务（pid=0，入口包含 `wfi`，独立内核栈），调度器保存并管理；idle 不进就绪/阻塞队列、不贡献优先级；就绪队列和接收队列都取不到任务时选 idle；用户调度器取不到任务时 `into_kernel`，由内核选 idle。[concurrency-and-idle.md](../../design/concurrency-and-idle.md) |
 | 差异 | `冲突`（删除等待上下文/`IS_SLEEPING`）且 `缺失`（idle 创建/登记/选择、trap_entry 的 K/idle 例外）。 |
-| 受影响接口 | `SCHEDULER_WAIT_CONTEXT`、`IS_SLEEPING`、`wait_irqs`、`register_idle_task`、初始化、`kschedule`/`uschedule`。 |
+| 受影响接口 | `SCHEDULER_WAIT_CONTEXT`、`IS_SLEEPING`、`wait_irqs`、`api::idle_entry`、`register_idle_task`、初始化、`kschedule`/`uschedule`。 |
 | 关联 Q | Q-063/Q-069 已关闭。 |
 
 ### P-17 `Context` 与汇编入口

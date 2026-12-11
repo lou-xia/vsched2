@@ -53,7 +53,7 @@ applies_to:
 | 契约 | 内容 |
 |---|---|
 | `from_task` | 入参是 trap 上下文的内核任务；K 与内核态被 trap 任务同类，不增加 K 特殊分支 |
-| `handle` | 简单 trap 可 inline；耗时/阻塞/跨 vspace 必须创建子服务任务并返回，不能阻塞 handler |
+| `handle` | `handle(...) -> isize`；简单 trap 可 inline 并返回 `0`（handler 负责唤醒）；耗时/阻塞/跨 vspace 创建子服务任务并返回 `1`（handler 不再唤醒）；失败返回 `-1`（handler 暂时 panic）；不能阻塞 handler |
 | `register_trap_handler(cpu_id, task) -> bool` | OS 创建每个 CPU 的 handler 并登记；调度器校验唯一，阻塞到对应 trap 队列；不在运行期动态创建 |
 | 子服务任务 | 只处理一条 TrapInfo；不访问 `TrapWaitQueue`；可阻塞/中断；从创建起属于目标 vspace，不在任务内切换 vspace；可以从一个 vspace 中创建属于另一个 vspace 的子服务任务；不属于 handler 池 |
 | 生命周期 | TrapInfo/关联任务/进程表项在完成前有效；`dealloc` 一次 |
@@ -80,7 +80,7 @@ applies_to:
 
 | 契约 | 内容 |
 |---|---|
-| 创建 | OS 使用调度模块提供的 idle 入口创建 pid=0、独立内核栈的 Task；`register_idle_task(cpu_id, task)` 登记；`wfi` 循环由调度模块的 idle 入口实现 |
+| 创建 | OS 使用 `api::idle_entry() -> !`（`pub extern "C"`，内含 `wfi` 循环）创建 pid=0、独立内核栈的 Task；再调用 `register_idle_task(cpu_id, task) -> bool` 登记 |
 | 存储 | 调度器保存 per-CPU idle 指针；只在内核设置（Q-069） |
 | 选择 | K `Ready` 优先；K `Blocked`/`Running` 下无就绪/接收任务时选 idle；用户调度器空时 `into_kernel` 后选 idle |
 | 队列 | idle 不进就绪/阻塞队列、不贡献优先级 |
@@ -91,11 +91,11 @@ applies_to:
 
 | 契约 | 内容 |
 |---|---|
-| K 存储 | per-CPU 内核私有数据；`current_shadow_task() -> *mut ()` 只给 OS trap 入口取指针，不放入 VVAR |
+| K 存储 | OS 创建 per-CPU K，调用 `register_shadow_task(cpu_id, task) -> bool` 登记；调度器校验唯一并保存内核私有指针；`current_shadow_task() -> *mut ()` 只给 OS trap 入口取已登记指针，不放入 VVAR；重复/非法登记返回 `false` |
 | 用户态发生的内核态 trap | OS 保存上下文到 K；`CURRENT_TASK=K`、K.pid=U.pid、K `Blocked`、`TrapItem(is_shadow=true)` |
 | 内核态 trap | 保存到当前内核任务；`is_shadow=false`；不使用 K |
 | 用户态中断 | `privilege == 1` 保持未实现 |
-| trap 入口参数 | `trap_entry` 先读取更新前的 `IN_KERNEL`（表示 trap 发生前的特权级），据此分支；分支后再把 `IN_KERNEL` 设为 true。不需要新增 `from_user` 参数 |
+| trap 入口参数 | OS trap 入口先取得 trap 发生前的特权级：汇编入口只能从 trap 上下文的寄存器位取得（如 `sstatus.SPP`），Rust 入口可直接使用 `IN_KERNEL` 或等价上下文；据此分支，分支后再把 `IN_KERNEL` 设为 true。不需要新增 `from_user` 参数 |
 | K 恢复 | K `Ready` 时 `kschedule` 切地址空间，`run_shadow_task` 设 `CURRENT_TASK=U` 后 `K.restore_trap_context()` |
 | 跨核 | 先写结果/Ready，不主动 IPI；目标核由时钟中断唤醒 |
 

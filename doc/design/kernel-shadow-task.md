@@ -57,7 +57,8 @@ U 被中断 → K 保存上下文 → trap_handler → 直接恢复 K → U 继�
   - 目标 K 槽通过 `trap_handler` 传给子服务任务，任务持有 K 指针，不依赖完成时的 `cpu_id()` 猜测。
   - 跨 CPU 完成/唤醒由时钟中断唤醒。
   - handler 在创建时确定其处理队列的 cpuid；运行中即使迁移到其它 CPU，这个队列归属保持固定。
-- OS 实现的 trap 入口在保存上下文前，通过**新增的只读接口** `current_shadow_task() -> *mut ()`（名称在实现时确定）取得当前 CPU 的 K 指针，再把 trap 上下文保存到 K；该接口只返回内核私有数据中的指针，不把 K 放入 VVAR，也不对用户态开放（Q-058）。
+- OS 为每个 CPU 创建 K，并在任何用户 trap 发生前调用 `register_shadow_task(cpu_id, task) -> bool` 登记；调度器校验每 CPU 唯一并保存内核私有指针，重复/非法登记返回 `false`；K 的生命周期到 CPU 下线（Q-072）。
+- OS 实现的 trap 入口在保存上下文前，通过**只读接口** `current_shadow_task() -> *mut ()` 取得当前 CPU 已登记的 K 指针，再把 trap 上下文保存到 K；该接口只返回内核私有数据中的指针，不把 K 放入 VVAR，也不对用户态开放（Q-058）。
 
 #### 影子任务状态机
 
@@ -90,7 +91,7 @@ K 的 `TaskState` 同时表示 trap 处理状态和 K 的生命周期：
 #### 路径/时序
 
 1. 用户任务 U 在用户任务中或用户调度器内被中断。
-2. 内核通过 `current_shadow_task()` 从 per-CPU 内核私有数据取得对应的内核影子任务 K，在 K 的 TCB 中保存 U 的中断上下文，而不是在 U 的 TCB 中保存。
+2. 内核通过 `current_shadow_task()` 从 per-CPU 内核私有数据取得已登记的 K，在 K 的 TCB 中保存 U 的中断上下文，而不是在 U 的 TCB 中保存。
 3. 调度循环的 `trap_entry` 中 ，K 的 pid/地址空间设为 U 所在进程，K 状态设为 `Blocked`。
 4. 以 K 为 `CURRENT_TASK` 进入内核调度器，可能选择 `trap_handler`，也可能选择优先级更高的内核任务。
 5. `trap_handler` 处理 trap；handler 不允许阻塞，阻塞式操作新建子服务任务。
@@ -108,6 +109,7 @@ K 的 `TaskState` 同时表示 trap 处理状态和 K 的生命周期：
 - **I-04 恢复方式**：恢复 U 时使用 `run_shadow_task`，不使用普通 `run_task`；恢复前 `CURRENT_TASK` 必须指回 U，然后调用 `K.restore_trap_context()`（不是 `restore_thread_context()`）。
 - **I-05 K 状态**：K 的 `TaskState` 按 `Blocked → Ready → Running（无 K）` 维护；K 不进入就绪队列。
 - **I-06 直接恢复**：`trap_handler` 完成后直接恢复 K，同一核心不出现多个此类 K；代价是没有抢占语义。
+- **I-07 K 登记**：K 由 OS 创建并调用 `register_shadow_task(cpu_id, task) -> bool` 登记；调度器只保存/校验，不自行创建；登记必须早于第一个用户 trap；每 CPU 唯一。
 
 ## 分析
 

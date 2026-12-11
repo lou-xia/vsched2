@@ -53,6 +53,7 @@ applies_to:
 | `context_type` 取代 `is_coroutine` | 搜索 `is_coroutine`；线程/协程/trap 任务各检查一次 | `context_type()` 返回 `Thread`/`Coroutine`/`Trap`；旧 `is_coroutine` 不再使用 | 编译 + 走查 |
 | 恢复接口拆分 | 线程任务用 `restore_thread_context`，trap 任务用 `restore_trap_context` | 线程同特权级恢复；trap 执行 `sret`，按保存上下文决定特权级；`context_type` 选择正确 | 走查 + 外部测例 |
 | 唤醒数据 | 接收方搬运时调用 `set_wake_data(u64)`，目标任务读取 | 读到同一 `u64`；无 torn write | 外部测例 |
+| `register_shadow_task` | OS 初始化时每 CPU 登记一次 | 每 CPU 唯一；重复/非法登记返回 `false`；`current_shadow_task()` 返回该指针 | 走查 |
 | `from_task(K)` | 用户态发生的内核态 trap 传入 K；内核态被 trap 传入当前内核任务 | 两者都是 trap 上下文的内核态任务；`from_task` 不需要为 K 增加特殊分支 | 走查 |
 | `register_trap_handler(cpu_id, task) -> bool` | OS 初始化时每 CPU 登记一次 | handler 数量 = CPU 数；重复登记/缺失登记可检测；不再动态增长 | 走查 |
 
@@ -96,6 +97,8 @@ applies_to:
 
 ### G6 影子任务 K
 
+> C6 单切片只验证 K 创建/登记、保存和入口；下表的 trap 处理/恢复端到端场景在 C7 后执行（Q-073）。
+
 | 场景 | 步骤 | 期望 | 方式 |
 |---|---|---|---|
 | 用户态发生的内核态 trap | U 在用户态运行 → trap 进入内核 → K 保存上下文 | K 保存用户 trap 上下文；`CURRENT_TASK=K`，`K.pid=U.pid`；U 不在队列 | 外部测例 |
@@ -108,6 +111,8 @@ applies_to:
 | K 获取接口 | OS trap 入口调用 `current_shadow_task()` 后保存上下文 | 返回当前 CPU 的 K；用户态不可调用；不经过 VVAR | 走查 |
 | K 恢复接口 | K `Ready` 后由 `kschedule` 切换地址空间，`run_shadow_task` 调 `K.restore_trap_context()` | 地址空间为 K.pid；`CURRENT_TASK=U`；执行 `sret` 返回用户；不调用 `restore_thread_context` | 走查 + 外部测例 |
 
+> C3–C6 中间态不要求 OS handler 测例；`new_handler` 可为空实现/占位；handler/trap 端到端验证在 G7/C7/S2（Q-073）。
+
 ### G7 trap 队列与 handler
 
 | 场景 | 步骤 | 期望 | 方式 |
@@ -116,6 +121,9 @@ applies_to:
 | 队列非空 | 入队一个 trap | 唤醒对应 CPU 的 handler；handler 取走并处理 | 走查 |
 | 每 CPU 一个 handler | `CPU_NUM=4` 初始化 | 4 个 handler；每个固定队列 cpuid；不新建 | 走查 |
 | handler 不阻塞 | handler 处理普通 trap | 只允许阻塞在“等待 trap 队列”；不在 TrapInfo 处理中阻塞 | 走查 |
+| handle 返回 0 | 简单 trap 内联 | handler 唤醒原任务；`handle` 返回 0 | 走查 + 外部测例 |
+| handle 返回 1 | 耗时/阻塞/跨 vspace | handler 不唤醒，子服务任务负责；`handle` 返回 1 | 走查 + 外部测例 |
+| handle 返回 -1 | 处理失败 | handler 暂时 panic；后续再补处理 | 走查 |
 | 子服务任务：耗时 | 耗时 trap | handler 创建一条只处理该 TrapInfo 的任务；该任务不访问 TrapWaitQueue | 走查 + 外部测例 |
 | 子服务任务：阻塞 | 可能阻塞的 trap | 同上；子服务任务可以阻塞，不受 handler 不阻塞限制 | 走查 + 外部测例 |
 | 子服务任务：跨 vspace | K.pid != `CURRENT_VSPACE` | handler 创建属于目标 vspace 的子服务任务（创建动作可以发生在另一个 vspace）；handler 不切换 vspace；子服务任务全程在该 vspace 运行，不在任务内切换 vspace | 走查 + 外部测例 |
@@ -149,7 +157,7 @@ applies_to:
 
 | 场景 | 步骤 | 期望 | 方式 |
 |---|---|---|---|
-| idle 登记 | OS 通过 `register_idle_task(cpu_id, task)` 登记 | 每 CPU 一个内核 idle 任务，pid=0，独立内核栈；调度器保存指针 | 走查 |
+| idle 入口/登记 | OS 调用 `api::idle_entry()` 创建 Task，再通过 `register_idle_task(cpu_id, task)` 登记 | 每 CPU 一个内核 idle 任务，pid=0，独立内核栈；调度器保存指针 | 走查 |
 | 无任务 | 就绪队列、接收队列都取不到任务 | 内核调度器选 idle；idle 循环 WFI；调度器不自建等待上下文 | 走查 |
 | K Ready 优先 | K Ready 且无就绪任务 | 先恢复 K，不进入 idle | 走查 |
 | 用户调度器空 | `uschedule` 无本进程任务 | `into_kernel`，由 `kschedule` 选 idle；不在用户态运行 idle | 走查 |

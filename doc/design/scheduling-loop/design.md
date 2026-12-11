@@ -99,7 +99,7 @@ applies_to:
 **时序**：
 
 1. 设置 `current_stack` 为当前栈，分配新的预保存栈；
-2. 先读取更新前的 `IN_KERNEL`（表示 trap 发生前的特权级），再解析参数（0/1/2）并据此判断；分支处理后再把 `IN_KERNEL` 设为 true；
+2. OS trap 入口先取得 trap 发生前的特权级：汇编入口只能从 trap 上下文的寄存器位取得（如 `sstatus.SPP`），Rust 入口可直接使用 `IN_KERNEL` 或等价上下文；据此解析参数（0/1/2）并分支，分支处理后再把 `IN_KERNEL` 设为 true；
    1. 参数为2：进入`kschedule`。
    2. 参数为0或1 && `IN_KERNEL == false`：`CURRENT_TASK = K`，设置 K 的 pid/地址空间，`IN_KERNEL = true`，`CURRENT_TASK`状态设为`Blocked`，把任务和 `TrapInfo` （`is_shadow = true`）加入 trap 处理队列；
    3. 参数为0 && `IN_KERNEL == true`：`CURRENT_TASK`状态设为`Blocked`，把任务和 `TrapInfo` （`is_shadow = false`）加入 trap 处理队列；
@@ -212,16 +212,14 @@ handler 由 OS 在**内核初始化时创建**，通过 `register_trap_handler(c
 2. 从 `TrapWaitQueue` 取得一条 TrapInfo 和原任务：
    1. 未取到：阻塞等待队列；唤醒后返回第 2 步；
    2. 取到：继续；
-3. 判断 trap 是否耗时或可能阻塞：
-   1. 不耗时/不阻塞：进入第 4 步；
-   2. 耗时/可能阻塞：创建一条子服务任务处理该 TrapInfo，由它负责唤醒原任务；handler 返回第 2 步；
-4. 判断目标 vspace：
-   1. 中断，或关联任务**不是影子任务**（可任意 vspace 处理）：直接处理；
-   2. 关联任务是影子任务 K：用 K 的 pid 与 `CURRENT_VSPACE` 比较：
-      1. 相同：直接处理；
-      2. 不同：创建一条属于目标 vspace 的子服务任务处理该 TrapInfo，由它负责唤醒原任务；handler 返回第 2 步；
-5. 直接处理：唤醒原任务（K 置 `Ready`；普通内核任务放回就绪队列）；
-6. 返回第 2 步。
+3. 调用 `TrapInfo::handle(task)`；由实现内部判断简单/耗时/阻塞/跨 vspace，并按返回值处理：
+   1. 返回 `0`：未委派，处理成功；进入第 4 步，由 handler 唤醒原任务；
+   2. 返回 `1`：已委派给子服务任务；handler 不唤醒，返回第 2 步；
+   3. 返回 `-1`：处理失败；handler 暂时 panic。
+4. 返回 `0` 时唤醒原任务：K 置 `Ready`；普通内核任务放回就绪队列；`task` 为 `None` 时无唤醒动作；
+5. 返回第 2 步。
+
+`TrapInfo::handle` 内部在耗时/阻塞/目标 vspace 不同时创建子服务任务：跨 vspace 时创建属于目标 vspace 的子服务任务；handler 不切换 vspace。返回 `1` 表示子服务任务负责唤醒，handler 不再唤醒。
 
 **子服务任务**（与 handler 不是同一类型）：
 

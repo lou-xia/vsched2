@@ -51,7 +51,7 @@ handler（每 CPU 一个，不阻塞）
 
 - **队列**：每个 CPU 一条 `TrapWaitQueue`，位于内核私有 per-CPU 状态，不属于 `Scheduler`；队列条目为 `TrapInfo`、可选任务指针和 `is_shadow`（Q-071）。
   - `is_shadow`：用户态发生的内核态 trap 创建/取得 K 时置 `true`，普通内核任务置 `false`。`privilege == 1` 的用户态中断不在本轮范围。用于 handler 的判断逻辑。
-- **K 的取得**：OS 实现的用户态发生的内核态 trap 入口通过 `current_shadow_task()` 取得当前 CPU 的 K 并保存 trap 上下文；K 在内核私有数据中，用户态不可访问（Q-058）。
+- **K 的取得**：OS 创建每 CPU K 并调用 `register_shadow_task(cpu_id, task) -> bool` 登记；用户态发生的内核态 trap 入口通过 `current_shadow_task()` 取得当前 CPU 已登记的 K 并保存 trap 上下文；K 在内核私有数据中，用户态不可访问（Q-058/Q-072）。
 - **handler**：每个 CPU 一个，OS 在内核初始化时创建；OS 调用 `register_trap_handler(cpu_id, task) -> bool` 把它交给调度器，调度器校验唯一并阻塞到对应 trap 队列；循环从 `TrapWaitQueue` 取 TrapInfo；不阻塞；数量固定为 `CPU_NUM`，之后不再创建。`TrapInfo::new_handler` 删除（Q-070）。
 - **子服务任务**：handler 在耗时、可能阻塞或目标 vspace 不同时，通过 `TrapInfo::handle` 创建；只处理一条 TrapInfo，不访问 `TrapWaitQueue`，不属于 handler 池；可阻塞/中断，但从创建起属于目标 vspace，不在任务内切换 vspace。可以在一个 vspace 中创建属于另一个 vspace 的子服务任务。
 - **任务指针**：`TrapInfo` 关联的任务一定是内核任务（普通内核任务或影子任务 K），因此任务字段可跨地址空间访问；需要访问目标用户内存时，在目标 vspace 的子服务任务中进行。
@@ -74,6 +74,7 @@ handler（每 CPU 一个，不阻塞）
 
 - **I-01 per-CPU 队列/每核 handler**：每个 CPU 一条队列、一个 handler；handler 只在初始化时创建。
 - **I-02 不阻塞**：handler 处理 trap 时不阻塞；只允许阻塞在“等待 trap 队列”上。
+- **I-02a 唤醒责任**：handler 调用 `TrapInfo::handle(task)`；返回 `0` 表示未委派、处理成功，handler 负责唤醒原任务；返回 `1` 表示已委派给子服务任务，handler 不再唤醒；返回 `-1` 表示失败，handler 暂时 panic（Q-075）。
 
 ### handler 的 vspace
 
@@ -128,6 +129,7 @@ handler（每 CPU 一个，不阻塞）
 |---|---|---|
 | 共享 handler 池，池空时 `new_handler` 新建 | OS 每 CPU 创建一个 handler，调用 `register_trap_handler(cpu_id, task) -> bool` 登记；调度器不再创建 handler | 去掉动态创建路径，统一 OS 创建/调度器登记（Q-070） |
 | handler 内部 `switch_vspace(pid)` | handler 不切换；跨 vspace 时创建属于目标 vspace 的子服务任务 | 简化 handler 性质；子服务任务在目标 vspace 中创建并运行 |
+| `TrapInfo::handle` 返回 `()` | 返回 `isize`：`0` 未委派/由 handler 唤醒，`1` 已委派/由子服务任务唤醒，`-1` 失败 | 明确委派后的唤醒责任，避免 handler 重复唤醒 |
 | `TrapItem` 只有 `(TrapInfo, Task)` | 增加 `is_shadow` | 区分 K 与普通内核任务 |
 | 只有 handler | handler + 子服务任务两种角色 | 处理耗时/阻塞/跨 vspace 的 trap，不让 handler 阻塞 |
 | `TrapWaitQueue` 接入事件源 | 取消事件源，trap_handler通过放入就绪队列来唤醒 | D-0003 |

@@ -32,6 +32,8 @@ applies_to:
 
 依赖只指向更小序号；C4 可以在 C1 前开始，C1 合入后重做 IRQ 替换。C8 不拆分，避免“`kschedule` 已进入 `into_user`、`into_user` 仍进入 `run_task`”的中间态。
 
+> C3–C6 是中间态：不依赖 OS handler 测例，`new_handler` 允许空实现/占位，`trap_handler(scheduler)` 不是有效路径；这些切片只保证编译和指定走查，trap 端到端处理由 C7 恢复（Q-073）。
+
 ## C1：`Irq` interface 与共享代码替换
 
 - **覆盖**：B3 G1；B2 I-01–I-04、T-01。
@@ -104,29 +106,30 @@ applies_to:
 
 ## C6：影子任务 K 与 trap 入口
 
-- **覆盖**：B3 G6；B2 R-05、T-04/T-05。
-- **目标**：per-CPU K；`current_shadow_task()` 只读接口；用户态发生的内核态 trap 保存到 K；`run_shadow_task`；K 的地址空间切换；`IN_KERNEL` 先读更新前值再分支、分支后置 true；K 跨核完成由时钟中断唤醒（Q-066）。
+- **覆盖**：B3 G6；B2 R-05、T-04/T-05；Q-072。
+- **目标**：OS 创建 per-CPU K 并调用 `register_shadow_task(cpu_id, task) -> bool` 登记；`current_shadow_task()` 只读接口；用户态发生的内核态 trap 保存到 K；`run_shadow_task`；K 的地址空间切换；OS trap 入口先取得 trap 发生前的特权级（汇编用 `sstatus.SPP` 等上下文位；Rust 可用 `IN_KERNEL` 或等价上下文），再分支、分支后置 true；K 跨核完成由时钟中断唤醒（Q-066）。
 - **不涉及**：handler/子服务任务（C7）；`kschedule`/`uschedule` 主体（C8）。
 - **接口影响**：
-  - 新增 `current_shadow_task() -> *mut ()`；理由：OS trap 入口需要取得 K，不能走 VVAR；
-  - `trap_entry` 读取更新前 `IN_KERNEL`；理由：区分用户态发生的内核态 trap 与内核态 trap；
+  - 新增 `register_shadow_task(cpu_id, task) -> bool`：OS 创建 K 后登记；调度器校验唯一、保存私有指针；重复/非法登记返回 `false`；
+  - 新增 `current_shadow_task() -> *mut ()`；理由：OS trap 入口需要取得已登记 K，不能走 VVAR；
+  - OS trap 入口取得 trap 发生前的特权级（汇编用 `sstatus.SPP` 等上下文位；Rust 可用 `IN_KERNEL` 或等价上下文）；理由：区分用户态发生的内核态 trap 与内核态 trap；
   - K 的 pid 使用被中断用户任务 U 的 pid；K 必须是内核任务。
 - **代码锚点**：`src/main_loop.rs`、`src/current.rs`、`src/arch/riscv.rs`。
 - **文档更新**：`design/kernel-shadow-task.md`、`design/trap.md`、B1 P-01A、OS 契约的 K 节。
-- **验证**：用户 trap 场景走查；OS trap 入口保存到 K；K 恢复；跨核完成不主动 IPI；`IN_KERNEL` 顺序。
-- **完成标准**：K per-CPU 唯一；用户态发生的内核态 trap 不保存到 U；K Ready 恢复路径明确；接口非空。
+- **验证**：K 保存/入口场景走查（不要求 handler 处理，Q-073）；OS trap 入口保存到 K；K 恢复；跨核完成不主动 IPI；trap 前特权级/`IN_KERNEL` 顺序。
+- **完成标准**：K 由 OS 创建并登记，per-CPU 唯一；用户态发生的内核态 trap 不保存到 U；K Ready 恢复路径明确；接口非空。
 - **回滚/降级**：回退 K 路径；保留旧 trap 入口作为临时降级，不能混用 `is_shadow`。
 
 ## C7：handler 与子服务任务
 
-- **覆盖**：B3 G7；B2 E-04/E-05、R-02/R-03/R-06。
-- **目标**：OS 在初始化时为每个 CPU 创建并登记一个 handler；调度器校验登记唯一并阻塞到对应 trap 队列；handler 循环取 `TrapItem`、不阻塞；耗时/阻塞/跨 vspace 由 `TrapInfo::handle` 创建只处理一条 TrapInfo 的子服务任务；子服务任务不访问 `TrapWaitQueue`、可阻塞/中断，但从创建起属于目标 vspace、不在任务内切换 vspace；可以在一个 vspace 中创建属于另一个 vspace 的子服务任务；试图插入已满队列时 panic。
+- **覆盖**：B3 G7；B2 E-04/E-05、R-02/R-03/R-06；Q-073/Q-075。
+- **目标**：OS 在初始化时为每个 CPU 创建并登记一个 handler；调度器校验登记唯一并阻塞到对应 trap 队列；handler 循环取 `TrapItem`、不阻塞；调用 `TrapInfo::handle`，按返回值决定是否唤醒（0=handler 唤醒，1=子服务任务唤醒，-1=失败暂时 panic）；耗时/阻塞/跨 vspace 由 `handle` 创建只处理一条 TrapInfo 的子服务任务；子服务任务不访问 `TrapWaitQueue`、可阻塞/中断，但从创建起属于目标 vspace、不在任务内切换 vspace；可以在一个 vspace 中创建属于另一个 vspace 的子服务任务；试图插入已满队列时 panic。
 - **不涉及**：K 创建（C6）；调度循环（C8）。
-- **接口影响**：删除 `TrapInfo::new_handler`；新增 `register_trap_handler(cpu_id, task) -> bool`，OS 创建 handler 后登记；调度器校验唯一并阻塞到对应 trap 队列，重复/非法登记返回 `false`；`handle` 不阻塞，且增加阻塞/耗时/跨地址空间时创建子服务任务的语义；`TrapItem` 含 `is_shadow`；理由：统一 OS 创建/调度器登记，固定 handler 数量。
+- **接口影响**：删除 `TrapInfo::new_handler`；新增 `register_trap_handler(cpu_id, task) -> bool`，OS 创建 handler 后登记；调度器校验唯一并阻塞到对应 trap 队列，重复/非法登记返回 `false`；`handle(...) -> isize` 不阻塞：0=未委派/处理成功（handler 唤醒），1=已委派（handler 不唤醒），-1=失败（暂时 panic）；`TrapItem` 含 `is_shadow`；理由：统一 OS 创建/调度器登记，固定 handler 数量。
 - **代码锚点**：`src/schedule/trap_wait_queue.rs`、`src/interface.rs`、`src/main_loop.rs`。
 - **文档更新**：`design/trap.md`、B2、OS 契约的 TrapInfo 节。
-- **验证**：OS 每 CPU 登记一个 handler；重复登记/缺失登记可检测；handler 队列空/非空；简单 trap 内联；阻塞/跨 vspace 子服务任务；handler 数量 = CPU 数。
-- **完成标准**：`new_handler` 删除；每 CPU 唯一登记；handler 不阻塞；子服务任务生命周期明确。
+- **验证**：OS 每 CPU 登记一个 handler；重复登记/缺失登记可检测；handler 队列空/非空；简单 trap 返回 0 且 handler 唤醒；委派返回 1 且 handler 不唤醒；失败返回 -1 暂时 panic；阻塞/跨 vspace 子服务任务；handler 数量 = CPU 数。
+- **完成标准**：`new_handler` 删除；每 CPU 唯一登记；`handle` 的 0/1/-1 唤醒责任明确；handler 不阻塞；子服务任务生命周期明确。
 - **回滚/降级**：回退 handler 重写；旧动态 handler 仅作临时降级，不能与 K `is_shadow` 混用。
 
 ## C8：`kschedule`/`uschedule`、优先级与 `Context`
@@ -146,10 +149,10 @@ applies_to:
 
 ## C9：idle 登记与选择
 
-- **覆盖**：B3 G9；B2 N-01/N-06。
-- **目标**：删除 `SCHEDULER_WAIT_CONTEXT`；新增 `register_idle_task(cpu_id, task) -> bool`；OS 使用调度模块提供的 idle 入口创建 per-CPU pid=0 内核 idle；调度器保存并管理选择；就绪/接收队列都空时选 idle；`trap_entry` 对 K/idle 的 Ready 跳过就绪队列；只在内核设置。
+- **覆盖**：B3 G9；B2 N-01/N-06；Q-074。
+- **目标**：删除 `SCHEDULER_WAIT_CONTEXT`；新增 `api::idle_entry() -> !` 和 `register_idle_task(cpu_id, task) -> bool`；OS 使用 `api::idle_entry` 创建 per-CPU pid=0 内核 idle 后登记；调度器保存并管理选择；就绪/接收队列都空时选 idle；`trap_entry` 对 K/idle 的 Ready 跳过就绪队列；只在内核设置。
 - **不涉及**：用户 idle；进程生命周期（C10）。
-- **接口影响**：新增 `register_idle_task`；理由：OS 创建、调度器选择；idle 不进队列/不贡献优先级。
+- **接口影响**：新增 `api::idle_entry() -> !`（内含 `wfi` 循环）与 `register_idle_task(cpu_id, task) -> bool`；理由：OS 创建、调度器选择；idle 不进队列/不贡献优先级。
 - **代码锚点**：`src/main_loop.rs`、`src/current.rs`、`src/api.rs`。
 - **文档更新**：`design/concurrency-and-idle.md`、B2 N-01/N-06、OS 契约 idle 节。
 - **验证**：无任务 WFI；时钟唤醒；K Ready 优先；idle 中断上下文保存自身 TCB；无用户 idle。

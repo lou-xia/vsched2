@@ -6,6 +6,7 @@
 |---|---|---|
 | [overview.md](overview.md) | decided | Layer 2 架构总览：问题、系统上下文、核心模型、执行/调度层次、通信边界、模块边界和不变量 |
 | [irq-interface.md](irq-interface.md) | decided | 阶段 A1：`Irq`/`usize` 状态、用户态/内核态 vtable、共享代码替换 |
+| [os-boundary.md](os-boundary.md) | draft | OS、调度模块与通信的职责；handler/idle 登记、上下文恢复、共享区信任边界及适配检查 |
 | [task-model/design.md](task-model/design.md) | draft | 补充材料：任务树、目标任务模型、任务/通信/调度的职责与访问边界；不阻塞 C；状态图见 [目录索引](task-model/README.md) |
 | [concurrency-and-idle.md](concurrency-and-idle.md) | decided | 同步与中断边界，以及 idle 的任务身份、选择和休眠唤醒候选方案；不重复枚举调度路径 |
 | [user-interrupt-context.md](user-interrupt-context.md) | superseded | 历史过渡稿；已被 D-004 / `kernel-shadow-task.md` 取代 |

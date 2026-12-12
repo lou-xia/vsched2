@@ -175,11 +175,11 @@ applies_to:
 
 1. 按 `Task::context_type()` 分支：
    1. `Thread`/`Trap`：若调度器运行在空栈，则回收栈，设置 `current_stack` 为任务栈；
-   2. `Coroutine`：若调度器运行在非空栈，则切换到空栈，设置 `current_stack` 为调度器栈；
+   2. `Coroutine`：若调度器运行在非空栈，则切换到空栈，设置 `current_stack` 为调度器栈；此时栈的所有权交给当前任务。
 2. 设置`TaskState` 为 `Running`；
 3. `Thread`/`Trap`：若在内核态则恢复中断状态；`Trap` 用 `restore_trap_context()`，`Thread` 用 `restore_thread_context()`。
 4. 协程：恢复中断状态，调用 `poll` 运行；
-5. 协程返回后保存中断状态并关中断，设置`SchedAction`为`JustBlock`，根据原 `SchedAction`与返回值判断：
+5. 协程从`poll`返回后保存中断状态并关中断，设置`SchedAction`为`JustBlock`，根据原 `SchedAction`与返回值判断：
    1. 返回值为`Ready`：设置返回值，状态设为`Exited`；
    2. 返回值为`Pending` && `Action == Exit`：状态设为`Exited`；
    3. 返回值为`Pending` && `Action == Yield`：状态设为`Ready`

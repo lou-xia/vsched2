@@ -227,7 +227,7 @@ handler 由 OS 在**内核初始化时创建**，通过 `register_trap_handler(c
 - 由 `TrapInfo::handle` 在耗时、阻塞、跨 vspace 三种情况下创建；
 - 只处理一条 TrapInfo，不直接访问 `TrapWaitQueue`；
 - 可阻塞/中断，不受 handler 的“不阻塞/不切 vspace”限制；从创建起属于目标 vspace，不在任务内切换 vspace；可以在一个 vspace 中创建属于另一个 vspace 的子服务任务；
-- 完成后唤醒原任务并释放自己。
+- 完成后由子服务任务负责唤醒原任务（K 置 `Ready`；普通内核任务入队）并释放自己；handler 不重复唤醒。
 
 handler 数量固定为 `CPU_NUM`；之后新建的只有子服务任务，不新建 handler（Q-061/Q-070）。
 
@@ -302,7 +302,7 @@ handler 数量固定为 `CPU_NUM`；之后新建的只有子服务任务，不�
 
 ## 验证
 
-- 用户任务被 trap：上下文在 K，K `Blocked`；handler 完成后 K `Ready`；`run_shadow_task` 恢复 U；
+- 用户任务被 trap：上下文在 K，K `Blocked`；handler 或子服务任务完成后 K `Ready`；`run_shadow_task` 恢复 U；
 - `kschedule` 在 K `Blocked` 时不返回用户态；
 - `uschedule` 只选本进程任务，不选择进程/内核任务；
 - 内核任务被 trap 使用当前内核任务 TCB，不使用 K；

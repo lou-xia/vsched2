@@ -74,7 +74,7 @@ handler（每 CPU 一个，不阻塞）
 
 - **I-01 per-CPU 队列/每核 handler**：每个 CPU 一条队列、一个 handler；handler 只在初始化时创建。
 - **I-02 不阻塞**：handler 处理 trap 时不阻塞；只允许阻塞在“等待 trap 队列”上。
-- **I-02a 唤醒责任**：handler 调用 `TrapInfo::handle(task)`；返回 `0` 表示未委派、处理成功，handler 负责唤醒原任务；返回 `1` 表示已委派给子服务任务，handler 不再唤醒；返回 `-1` 表示失败，handler 暂时 panic（Q-075）。
+- **I-02a 唤醒责任**：handler 调用 `TrapInfo::handle(task)`；返回 `0` 表示未委派、处理成功，handler 负责唤醒原任务；返回 `1` 表示已委派给子服务任务，handler 不再唤醒，由子服务任务在完成后负责把 K 置 `Ready`（普通内核任务入队）；返回 `-1` 表示失败，handler 暂时 panic（Q-075）。
 
 ### handler 的 vspace
 
@@ -94,7 +94,7 @@ handler（每 CPU 一个，不阻塞）
 - **I-10 任务清理**：`Task::dealloc` 只在任务按状态机到达 `Exited` 后调用；OS 也按状态机维护时，任务不在其它队列，也不持有调度器锁（Q-032）。
 - **I-11 栈池**：`Context::into_user` 的接口不变；用户栈池由调度模块管理，调度模块按 per-CPU 获取栈后传入 `into_user`（Q-035）。内核栈池同样按 CPU 隔离并改为内核私有数据，删除 VVAR 中的 `KERNEL_STACKS`（Q-019）。
 - **I-12 上下文恢复接口**：`Task::context_type()` 返回 `Thread`/`Coroutine`/`Trap`；K 和内核任务被 trap（`Trap`）使用 `Task::restore_trap_context()`（执行 `sret`，特权级由保存的上下文决定）；`Thread` 使用 `restore_thread_context()`；`Context::into_user_context` 删除（Q-064）。
-- **I-13 子服务任务**：子服务任务只处理一条 TrapInfo，不访问 `TrapWaitQueue`，不属于 handler 池；可阻塞/中断，但从创建起属于目标 vspace，不在任务内切换 vspace；可以在一个 vspace 中创建属于另一个 vspace 的子服务任务。
+- **I-13 子服务任务**：子服务任务只处理一条 TrapInfo，不访问 `TrapWaitQueue`，不属于 handler 池；可阻塞/中断，但从创建起属于目标 vspace，不在任务内切换 vspace；可以在一个 vspace 中创建属于另一个 vspace 的子服务任务；**完成后由它负责把 K 置 `Ready`（普通内核任务入队）并释放自己，handler 不重复唤醒**。
 
 ### idle 的 trap
 

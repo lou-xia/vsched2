@@ -124,13 +124,13 @@ applies_to:
 ## C7：handler 与子服务任务
 
 - **覆盖**：B3 G7；B2 E-04/E-05、R-02/R-03/R-06；Q-073/Q-075。
-- **目标**：OS 在初始化时为每个 CPU 创建并登记一个 handler；调度器校验登记唯一并阻塞到对应 trap 队列；handler 循环取 `TrapItem`、不阻塞；调用 `TrapInfo::handle`，按返回值决定是否唤醒（0=handler 唤醒，1=子服务任务唤醒，-1=失败暂时 panic）；耗时/阻塞/跨 vspace 由 `handle` 创建只处理一条 TrapInfo 的子服务任务；子服务任务不访问 `TrapWaitQueue`、可阻塞/中断，但从创建起属于目标 vspace、不在任务内切换 vspace；可以在一个 vspace 中创建属于另一个 vspace 的子服务任务；试图插入已满队列时 panic。
+- **目标**：OS 在初始化时为每个 CPU 创建并登记一个 handler；调度器校验登记唯一并阻塞到对应 trap 队列；handler 循环取 `TrapItem`、不阻塞；调用 `TrapInfo::handle`，按返回值决定是否唤醒（0=handler 唤醒，1=子服务任务唤醒，-1=失败暂时 panic）；耗时/阻塞/跨 vspace 由 `handle` 创建只处理一条 TrapInfo 的子服务任务；子服务任务不访问 `TrapWaitQueue`、可阻塞/中断，但从创建起属于目标 vspace、不在任务内切换 vspace；可以在一个 vspace 中创建属于另一个 vspace 的子服务任务；委派后由子服务任务负责把 K 置 `Ready`（普通内核任务入队）并释放自己；试图插入已满队列时 panic。
 - **不涉及**：K 创建（C6）；调度循环（C8）。
 - **接口影响**：删除 `TrapInfo::new_handler`；新增 `register_trap_handler(cpu_id, task) -> bool`，OS 创建 handler 后登记；调度器校验唯一并阻塞到对应 trap 队列，重复/非法登记返回 `false`；`handle(...) -> isize` 不阻塞：0=未委派/处理成功（handler 唤醒），1=已委派（handler 不唤醒），-1=失败（暂时 panic）；`TrapItem` 含 `is_shadow`；理由：统一 OS 创建/调度器登记，固定 handler 数量。
 - **代码锚点**：`src/schedule/trap_wait_queue.rs`、`src/interface.rs`、`src/main_loop.rs`。
 - **文档更新**：`design/trap.md`、B2、OS 契约的 TrapInfo 节。
 - **验证**：OS 每 CPU 登记一个 handler；重复登记/缺失登记可检测；handler 队列空/非空；简单 trap 返回 0 且 handler 唤醒；委派返回 1 且 handler 不唤醒；失败返回 -1 暂时 panic；阻塞/跨 vspace 子服务任务；handler 数量 = CPU 数。
-- **完成标准**：`new_handler` 删除；每 CPU 唯一登记；`handle` 的 0/1/-1 唤醒责任明确；handler 不阻塞；子服务任务生命周期明确。
+- **完成标准**：`new_handler` 删除；每 CPU 唯一登记；`handle` 的 0/1/-1 唤醒责任明确；委派后由子服务任务完成 K `Ready`；handler 不阻塞；子服务任务生命周期明确。
 - **回滚/降级**：回退 handler 重写；旧动态 handler 仅作临时降级，不能与 K `is_shadow` 混用。
 
 ## C8：`kschedule`/`uschedule`、优先级与 `Context`

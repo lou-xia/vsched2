@@ -63,7 +63,7 @@ applies_to:
 **说明**：启动时由 OS 创建、`register_trap_handler` 登记的 handler 与后续新建的任务不是同一类型：
 
 - handler：每 CPU 一个，启动时创建，循环从 `TrapWaitQueue` 取 TrapInfo；不阻塞；之后不再创建。
-- 子服务任务：handler 在“耗时、可能阻塞、目标 vspace 不同”三种情况下通过 `TrapInfo::handle` 创建；只负责一条 TrapInfo，不直接访问 `TrapWaitQueue`，可阻塞/中断；它从创建起属于目标 vspace，不在任务内切换 vspace。跨 vspace trap 由在目标 vspace 创建的子服务任务处理；创建动作可以发生在另一个 vspace。
+- 子服务任务：handler 在“耗时、可能阻塞、目标 vspace 不同”三种情况下通过 `TrapInfo::handle` 创建；只负责一条 TrapInfo，不直接访问 `TrapWaitQueue`，可阻塞/中断；它从创建起属于目标 vspace，不在任务内切换 vspace。跨 vspace trap 由在目标 vspace 创建的子服务任务处理；创建动作可以发生在另一个 vspace。**委派后由子服务任务负责把 K 置 Ready（普通内核任务入队）并释放自己，handler 不再唤醒。**
 - 因此删除 `TrapInfo::new_handler`；OS 负责创建/登记 handler，不用于创建子服务任务。
 
 **说明**：R-03/R-06 已区分两种角色：handler 由 OS 创建并登记；耗时/阻塞/跨 vspace 由 `TrapInfo::handle` 创建子服务任务。这样“handler 只创建一次”和“跨 vspace 新建子服务任务”不再冲突。

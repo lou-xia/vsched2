@@ -35,7 +35,7 @@ applies_to:
 
 ### 总体设计
 
-被中断的用户任务 U 不再把上下文保存在自己的 TCB，而是交给内核影子任务 K；K 由内核调度器管理，`trap_handler` 完成后直接恢复 U。
+被中断的用户任务 U 不再把上下文保存在自己的 TCB，而是交给内核影子任务 K；K 由内核调度器管理，trap 处理完成（handler 直接处理或子服务任务完成）后直接恢复 U。
 
 - K 是内核任务，per-CPU 存储，TCB 在多轮 trap 中复用，不进入用户调度器或就绪队列。
 - U 的中断上下文保存在 K；K 使用 U 的 pid/地址空间；恢复时 `CURRENT_TASK = U`，调用 `run_shadow_task`。
@@ -66,8 +66,8 @@ K 的 `TaskState` 同时表示 trap 处理状态和 K 的生命周期：
 
 | `TaskState` | 含义 | 进入条件 | 调度行为 |
 |---|---|---|---|
-| `Blocked` | K 已产生，trap_handler 尚未处理完成 | U 被中断，K 创建/复用后 | 只选择内核态任务，不返回用户态 |
-| `Ready` | trap_handler 已完成，K 可恢复 U | handler 完成 | 优先恢复 K，返回用户态 |
+| `Blocked` | K 已产生，trap 尚未处理完成 | U 被中断，K 创建/复用后 | 只选择内核态任务，不返回用户态 |
+| `Ready` | trap 处理已完成，K 可恢复 U | handler 或子服务任务完成 | 优先恢复 K，返回用户态 |
 | `Running` | U 正在运行 / K 已释放，逻辑上“没有 K” | `run_shadow_task` 恢复 U 时 | 正常调度 |
 
 - **状态迁移**：`Blocked → Ready → Running（无 K）`；下一次 trap 复用同一个 per-CPU K 时，重新从 `Blocked` 开始。
@@ -95,7 +95,7 @@ K 的 `TaskState` 同时表示 trap 处理状态和 K 的生命周期：
 3. 调度循环的 `trap_entry` 中 ，K 的 pid/地址空间设为 U 所在进程，K 状态设为 `Blocked`。
 4. 以 K 为 `CURRENT_TASK` 进入内核调度器，可能选择 `trap_handler`，也可能选择优先级更高的内核任务。
 5. `trap_handler` 处理 trap；handler 不允许阻塞，阻塞式操作新建子服务任务。
-6. handler 完成后把 K 置为 `Ready`。
+6. 未委派时 handler 完成后把 K 置为 `Ready`；委派给子服务任务时，由子服务任务在完成后把 K 置为 `Ready`。
 7. 内核调度循环优先直接恢复 K（Q-049）：在`run_shadow_task`中，`CURRENT_TASK = U`，K 变为 `Running`（无 K），调用 `K.restore_trap_context()` 恢复 U 的上下文；地址空间已在 `kschedule` 的 K `Ready` 分支切换。
 8. U 继续运行。
 
@@ -108,7 +108,7 @@ K 的 `TaskState` 同时表示 trap 处理状态和 K 的生命周期：
 - **I-03 地址空间**：K 在保存期间使用 U 所在进程的 pid/地址空间。
 - **I-04 恢复方式**：恢复 U 时使用 `run_shadow_task`，不使用普通 `run_task`；恢复前 `CURRENT_TASK` 必须指回 U，然后调用 `K.restore_trap_context()`（不是 `restore_thread_context()`）。
 - **I-05 K 状态**：K 的 `TaskState` 按 `Blocked → Ready → Running（无 K）` 维护；K 不进入就绪队列。
-- **I-06 直接恢复**：`trap_handler` 完成后直接恢复 K，同一核心不出现多个此类 K；代价是没有抢占语义。
+- **I-06 直接恢复**：trap 处理完成后直接恢复 K；未委派时由 handler 完成，委派时由子服务任务完成。同一核心不出现多个此类 K；代价是没有抢占语义。
 - **I-07 K 登记**：K 由 OS 创建并调用 `register_shadow_task(cpu_id, task) -> bool` 登记；调度器只保存/校验，不自行创建；登记必须早于第一个用户 trap；每 CPU 唯一。
 
 ## 分析

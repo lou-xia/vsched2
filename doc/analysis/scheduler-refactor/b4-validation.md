@@ -51,6 +51,7 @@ applies_to:
 |---|---|---|---|
 | `Blocking` 删除 | 搜索 `TaskState::Blocking` 及设置点 | 状态机只有 `Ready/Running/Blocked/Exited`；OS 适配同步 | 编译 + 走查 |
 | `context_type` 取代 `is_coroutine` | 搜索 `is_coroutine`；线程/协程/trap 任务各检查一次 | `context_type()` 返回 `Thread`/`Coroutine`/`Trap`；旧 `is_coroutine` 不再使用 | 编译 + 走查 |
+| 状态/action 同步 | 搜索 `state`/`set_state`/`set_action` 调用点 | 共享/跨核路径持有 `state_lock`；当前任务例外路径明确所有权；无裸读改写 | 走查/审计 |
 | 恢复接口拆分 | 线程任务用 `restore_thread_context`，trap 任务用 `restore_trap_context` | 线程同特权级恢复；trap 执行 `sret`，按保存上下文决定特权级；`context_type` 选择正确 | 走查 + 外部测例 |
 | 唤醒数据 | 接收方搬运时调用 `set_wake_data(u64)`，目标任务读取 | 读到同一 `u64`；无 torn write | 外部测例 |
 | `register_shadow_task` | OS 初始化时每 CPU 登记一次 | 每 CPU 唯一；重复/非法登记返回 `false`；`current_shadow_task()` 返回该指针 | 走查 |

@@ -160,7 +160,7 @@ applies_to:
 
 | 场景 | 步骤 | 期望 | 方式 |
 |---|---|---|---|
-| idle 入口/登记 | OS 调用 `api::idle_entry()` 创建 Task，再通过 `register_idle_task(cpu_id, task)` 登记 | 每 CPU 一个内核 idle 任务，pid=0，独立内核栈；调度器保存指针 | 走查 |
+| idle 入口/登记 | OS 调用 `api::idle_entry()` 创建 Task，再通过 `register_idle_task(cpu_id, task)` 登记 | 每 CPU 一个内核 idle 任务，pid=0，不要求独立内核栈；调度器保存指针 | 走查 |
 | 无任务 | 就绪队列、接收队列都取不到任务 | 内核调度器选 idle；idle 循环 WFI；调度器不自建等待上下文 | 走查 |
 | K Ready 优先 | K Ready 且无就绪任务 | 先恢复 K，不进入 idle | 走查 |
 | 用户调度器空 | `uschedule` 无本进程任务 | `into_kernel`，由 `kschedule` 选 idle；不在用户态运行 idle | 走查 |

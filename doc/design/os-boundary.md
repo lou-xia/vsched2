@@ -15,7 +15,7 @@ status: draft
 | 地址空间与特权级 | 建立页表和权限，提供切换与用户入口/返回操作 | 在内核选择进程或地址空间；进入用户态后，由用户调度器选择具体任务 |
 | trap | 提供硬件入口和最小分类；用户现场保存到 K，内核现场保存到当前内核任务；根据构造的 `TrapInfo` 实现业务处理 | 衔接 `trap_entry`、构造 `TrapInfo` 并入队、 handler 唤醒；提供 `register_shadow_task`/`current_shadow_task` 接口，管理 K 的状态和恢复 |
 | handler | 每 CPU 创建一个 handler，并通过 `register_trap_handler` 登记；通过 `TrapInfo::handle` 提供处理逻辑及子服务任务创建 | 提供handler中执行的逻辑代码，校验登记唯一，将 handler 关联到对应 trap 队列，负责阻塞、唤醒和任务选择 |
-| idle | 每 CPU 使用 `api::idle_entry()` 创建 pid=0、有独立内核栈的 idle 任务，通过 `register_idle_task` 登记 | 提供 idle 入口逻辑（循环 `wfi`），按 CPU 保存、选择和恢复 idle；不放入普通就绪/阻塞队列，不计入优先级 |
+| idle | 每 CPU 使用 `api::idle_entry()` 创建 pid=0 的 idle 任务（不要求独立内核栈，可使用协程上下文），通过 `register_idle_task` 登记 | 提供 idle 入口逻辑（循环 `wfi`），按 CPU 保存、选择和恢复 idle；不放入普通就绪/阻塞队列，不计入优先级 |
 | 中断与 CPU 唤醒 | 实现 `Irq`、CPU 标识、时钟中断和平台等待操作；保证休眠期间仍可定时唤醒 | 确定临界区和恢复时机；本轮不主动发送 IPI，K 所属的 CPU 在后续时钟中断中检查并恢复 |
 | 共享与私有数据 | 建立 vDSO/VVAR 映射和权限并加载，分别初始化用户/内核 vtable，保证映射大小足够 | VVAR 承载接收队列和优先级摘要；K、内核调度器、`TrapWaitQueue` 及内核栈池留在内核私有数据中 |
 | 初始化与销毁 | 创建进程资源、映射共享区域、注册适配实现，保证资源有效 | 初始化/清理本进程和 per-CPU 调度数据，按接口交接引用 |

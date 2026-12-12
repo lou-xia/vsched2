@@ -98,12 +98,12 @@ applies_to:
 
 | 契约 | 内容 |
 |---|---|
-| 创建 | OS 使用 `api::idle_entry() -> !`（`pub extern "C"`，内含 `wfi` 循环）创建 pid=0、独立内核栈的 Task；再调用 `register_idle_task(cpu_id, task) -> bool` 登记 |
+| 创建 | OS 使用 `api::idle_entry() -> !`（`pub extern "C"`，内含 `wfi` 循环）创建 pid=0 的 Task（不要求独立内核栈，可使用协程上下文）；再调用 `register_idle_task(cpu_id, task) -> bool` 登记 |
 | 存储 | 调度器保存 per-CPU idle 指针；只在内核设置（Q-069） |
 | 选择 | K `Ready` 优先；K `Blocked`/`Running` 下无就绪/接收任务时选 idle；用户调度器空时 `into_kernel` 后选 idle |
 | 队列 | idle 不进就绪/阻塞队列、不贡献优先级 |
 | trap | idle 被中断时上下文保存在 idle 自身 TCB；`trap_entry` 对 K/idle 的 `Ready` 不放入就绪队列 |
-| 栈 | idle 使用 OS 提供的独立内核栈；运行 idle 不清空/覆盖 K |
+| 栈 | idle 不要求独立内核栈；线程上下文使用线程栈，协程上下文使用调度器栈；运行 idle 不清空/覆盖 K |
 
 ## 7. K 与 trap 入口契约
 

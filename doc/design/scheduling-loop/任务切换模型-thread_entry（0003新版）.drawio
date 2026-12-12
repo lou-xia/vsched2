@@ -1,9 +1,12 @@
 <mxfile host="65bd71144e">
     <diagram id="LJQdRqbxG7iTOiL0hlkm" name="第 1 页">
-        <mxGraphModel dx="1479" dy="623" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="827" pageHeight="1169" math="0" shadow="0">
+        <mxGraphModel dx="1598" dy="408" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="827" pageHeight="1169" math="0" shadow="0">
             <root>
                 <mxCell id="0"/>
                 <mxCell id="1" parent="0"/>
+                <mxCell id="xeHlOwJ1BR_sgOpQATw5-2" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;dashed=1;dashPattern=1 1;" value="" vertex="1">
+                    <mxGeometry height="202" width="640" x="-60" y="339" as="geometry"/>
+                </mxCell>
                 <mxCell id="TkqgroDpy9lkPrAkCvGb-6" edge="1" parent="1" source="TkqgroDpy9lkPrAkCvGb-3" style="edgeStyle=none;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="TkqgroDpy9lkPrAkCvGb-5">
                     <mxGeometry relative="1" as="geometry"/>
                 </mxCell>
@@ -40,7 +43,7 @@
                 <mxCell id="TkqgroDpy9lkPrAkCvGb-15" parent="1" style="rhombus;whiteSpace=wrap;html=1;" value="&lt;div&gt;Action = JustBlock&lt;/div&gt;判断原有Action" vertex="1">
                     <mxGeometry height="80" width="120" x="120" y="360" as="geometry"/>
                 </mxCell>
-                <mxCell id="TkqgroDpy9lkPrAkCvGb-20" edge="1" parent="1" source="TkqgroDpy9lkPrAkCvGb-21" style="edgeStyle=orthogonalEdgeStyle;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="TkqgroDpy9lkPrAkCvGb-32">
+                <mxCell id="TkqgroDpy9lkPrAkCvGb-20" edge="1" parent="1" source="TkqgroDpy9lkPrAkCvGb-21" style="edgeStyle=orthogonalEdgeStyle;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fillColor=#f8cecc;strokeColor=#b85450;" target="TkqgroDpy9lkPrAkCvGb-32">
                     <mxGeometry relative="1" as="geometry">
                         <Array as="points">
                             <mxPoint x="20" y="620"/>
@@ -48,16 +51,16 @@
                         </Array>
                     </mxGeometry>
                 </mxCell>
-                <mxCell id="TkqgroDpy9lkPrAkCvGb-21" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="TaskState = Exited" vertex="1">
+                <mxCell id="TkqgroDpy9lkPrAkCvGb-21" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" value="TaskState = Exited" vertex="1">
                     <mxGeometry height="40" width="120" x="-40" y="480" as="geometry"/>
                 </mxCell>
                 <mxCell id="TkqgroDpy9lkPrAkCvGb-22" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;" value="Exit" vertex="1">
                     <mxGeometry height="30" width="60" x="50" y="370" as="geometry"/>
                 </mxCell>
-                <mxCell id="TkqgroDpy9lkPrAkCvGb-23" edge="1" parent="1" source="TkqgroDpy9lkPrAkCvGb-24" style="edgeStyle=none;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="TkqgroDpy9lkPrAkCvGb-32">
+                <mxCell id="TkqgroDpy9lkPrAkCvGb-23" edge="1" parent="1" source="TkqgroDpy9lkPrAkCvGb-24" style="edgeStyle=none;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fillColor=#f8cecc;strokeColor=#b85450;" target="TkqgroDpy9lkPrAkCvGb-32">
                     <mxGeometry relative="1" as="geometry"/>
                 </mxCell>
-                <mxCell id="TkqgroDpy9lkPrAkCvGb-24" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="TaskState = Ready" vertex="1">
+                <mxCell id="TkqgroDpy9lkPrAkCvGb-24" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" value="TaskState = Ready" vertex="1">
                     <mxGeometry height="40" width="120" x="120" y="480" as="geometry"/>
                 </mxCell>
                 <mxCell id="TkqgroDpy9lkPrAkCvGb-25" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;" value="Yield" vertex="1">
@@ -66,13 +69,13 @@
                 <mxCell id="TkqgroDpy9lkPrAkCvGb-26" edge="1" parent="1" source="TkqgroDpy9lkPrAkCvGb-27" style="edgeStyle=orthogonalEdgeStyle;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="TkqgroDpy9lkPrAkCvGb-32">
                     <mxGeometry relative="1" x="-0.0045" as="geometry"/>
                 </mxCell>
-                <mxCell id="TkqgroDpy9lkPrAkCvGb-27" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="TaskState = Blocked" vertex="1">
+                <mxCell id="TkqgroDpy9lkPrAkCvGb-27" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="&lt;div&gt;push_prev_task传入&lt;div style=&quot;scrollbar-color: rgba(153, 153, 153, 0.15) rgb(255, 255, 255);&quot;&gt;阻塞队列id&lt;/div&gt;&lt;/div&gt;" vertex="1">
                     <mxGeometry height="40" width="120" x="280" y="560" as="geometry"/>
                 </mxCell>
-                <mxCell id="TkqgroDpy9lkPrAkCvGb-28" edge="1" parent="1" source="TkqgroDpy9lkPrAkCvGb-29" style="edgeStyle=none;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="TkqgroDpy9lkPrAkCvGb-27">
+                <mxCell id="TkqgroDpy9lkPrAkCvGb-28" edge="1" parent="1" source="TkqgroDpy9lkPrAkCvGb-29" style="edgeStyle=none;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fillColor=#f8cecc;strokeColor=#b85450;" target="TkqgroDpy9lkPrAkCvGb-27">
                     <mxGeometry relative="1" as="geometry"/>
                 </mxCell>
-                <mxCell id="TkqgroDpy9lkPrAkCvGb-29" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="push_prev_task传入&lt;div&gt;阻塞队列id&lt;/div&gt;" vertex="1">
+                <mxCell id="TkqgroDpy9lkPrAkCvGb-29" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" value="TaskState = Blocked" vertex="1">
                     <mxGeometry height="40" width="120" x="280" y="480" as="geometry"/>
                 </mxCell>
                 <mxCell id="TkqgroDpy9lkPrAkCvGb-30" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;" value="Block" vertex="1">
@@ -84,7 +87,15 @@
                 <mxCell id="TkqgroDpy9lkPrAkCvGb-32" parent="1" style="rounded=0;whiteSpace=wrap;html=1;dashed=1;" value="&lt;span style=&quot;color: rgb(0, 0, 0);&quot;&gt;push_prev_task&lt;/span&gt;" vertex="1">
                     <mxGeometry height="40" width="120" x="120" y="640" as="geometry"/>
                 </mxCell>
-                <mxCell id="TkqgroDpy9lkPrAkCvGb-34" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="报错退出" vertex="1">
+                <mxCell id="xeHlOwJ1BR_sgOpQATw5-1" edge="1" parent="1" source="TkqgroDpy9lkPrAkCvGb-34" style="edgeStyle=orthogonalEdgeStyle;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fillColor=#f8cecc;strokeColor=#b85450;" target="TkqgroDpy9lkPrAkCvGb-32">
+                    <mxGeometry relative="1" x="0.0004" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="500" y="620"/>
+                            <mxPoint x="180" y="620"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="TkqgroDpy9lkPrAkCvGb-34" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" value="TaskState = Blocked" vertex="1">
                     <mxGeometry height="40" width="120" x="440" y="480" as="geometry"/>
                 </mxCell>
                 <mxCell id="TkqgroDpy9lkPrAkCvGb-38" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;" value="是" vertex="1">
@@ -92,6 +103,9 @@
                 </mxCell>
                 <mxCell id="TkqgroDpy9lkPrAkCvGb-39" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;" value="否" vertex="1">
                     <mxGeometry height="30" width="60" x="230" y="170" as="geometry"/>
+                </mxCell>
+                <mxCell id="xeHlOwJ1BR_sgOpQATw5-3" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;" value="临界区保护" vertex="1">
+                    <mxGeometry height="30" width="70" x="510" y="309" as="geometry"/>
                 </mxCell>
             </root>
         </mxGraphModel>

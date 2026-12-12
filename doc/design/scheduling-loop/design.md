@@ -184,7 +184,8 @@ applies_to:
    2. 返回值为`Pending` && `Action == Exit`：状态设为`Exited`；
    3. 返回值为`Pending` && `Action == Yield`：状态设为`Ready`
    4. 返回值为`Pending` && `Action == Block`：状态设为`Blocked`，且在调用`push_prev_task`时传入阻塞队列id；
-   5. 返回值为`Pending` && `Action == JustBlock`：在设置`SchedAction`的临界区中，设置状态为`Blocked`；
+   5. 返回值为`Pending` && `Action == JustBlock`：状态设为`Blocked`；
+   -  注意：上述操作中，设置`SchedAction`、读取`SchedAction`、设置状态均在同一状态锁临界区中进行。
 6. 进入`push_prev_task`。
 
 ### [`run_shadow_task`](任务切换模型-run_shadow_task（0003新版）.png)
@@ -244,6 +245,7 @@ handler 数量固定为 `CPU_NUM`；之后新建的只有子服务任务，不�
    2. `Action == Yield`：状态设为`Ready`
    3. `Action == Block`：状态设为`Blocked`，且在调用`push_prev_task`时传入阻塞队列id；
    4. `Action == JustBlock`：状态设为 `Blocked`，不放入阻塞队列，等待外部 Waker 唤醒（`park_current`）。
+   - 注意：上述操作中，设置`SchedAction`、读取`SchedAction`、设置状态均在同一状态锁临界区中进行。
 3. 进入 `push_prev_task`。
 
 ## 调度路径

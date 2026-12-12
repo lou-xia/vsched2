@@ -239,7 +239,7 @@ handler 数量固定为 `CPU_NUM`；之后新建的只有子服务任务，不�
 
 **时序**：
 
-1. 若核心数>1 或 `context_type() != Coroutine`：切换到空栈；
+1. 若核心数>1：切换到空栈；
 2. `SchedAction`设为`JustBlock`，根据原 `SchedAction`判断（JustBlock/Exit/Yield/Block）：
    1. `Action == Exit`：状态设为`Exited`；
    2. `Action == Yield`：状态设为`Ready`

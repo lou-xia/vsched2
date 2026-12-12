@@ -51,8 +51,8 @@ applies_to:
 
 ## C2：`Task`/`TrapInfo` 接口基线
 
-- **覆盖**：B3 G2；B2 T-02–T-09、R-01/R-04/R-05。
-- **目标**：把 `Task`/`TrapInfo` 接口改成目标签名：删除 `TaskState::Blocking`；`context_type` 取代 `is_coroutine`；`restore_thread_context`/`restore_trap_context` 拆分；`set_wake_data(u64)`；`from_task(K)` 不特殊；`state`/`set_state`/`set_action` 统一状态锁契约（Q-076）。`new_handler` 暂时保留，保证 C2 到 C7 之间仍可运行；其删除与 `register_trap_handler` 在 C7 完成。
+- **覆盖**：B3 G2；B2 T-02–T-10、R-01/R-04/R-05。
+- **目标**：把 `Task`/`TrapInfo` 接口改成目标签名：新增 `current_task_waker`/`park_current`（Q-077）；删除 `TaskState::Blocking`；`context_type` 取代 `is_coroutine`；`restore_thread_context`/`restore_trap_context` 拆分；`set_wake_data(u64)`；`from_task(K)` 不特殊；`state`/`set_state`/`set_action` 统一状态锁契约（Q-076）。`new_handler` 暂时保留，保证 C2 到 C7 之间仍可运行；其删除与 `register_trap_handler` 在 C7 完成。
 - **不涉及**：handler 队列重写、删除 `new_handler`（C7）；调度循环（C8）；K 的创建（C6）。
 - **接口影响**：
   - `restore_context` → `restore_thread_context`/`restore_trap_context`；理由：避免 OS 按 TCB 类型猜语义；

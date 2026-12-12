@@ -47,6 +47,16 @@ applies_to:
 - 不得在持有状态锁期间再次获取同一任务的状态锁；锁不可重入。
 - 该约定适用于所有跨核或可能被其它执行流观察的任务；现有实现中当前任务路径的无锁调用见 [Q-076](../../questions.md)。
 
+### 外部等待与 Waker
+
+归属选择与替代方案见 [D-007](../../decisions/0007-thread-external-wake.md)。
+
+- `current_task_waker() -> Waker`：为当前线程或协程创建一个 Waker；线程没有 `poll(cx)`，Q-077 决定用这个接口取得 Waker。
+- `park_current()`：当前线程以 `SchedAction::JustBlock` 进入停车状态，等待 Waker 唤醒；提前唤醒时不得丢失，线程返回后必须重新检查等待条件。
+- Waker 是非拥有型句柄，不持有 Task 的强引用；外部等待队列必须保证任务在 Waker 使用期间有效，并在任务退出/队列销毁前注销 Waker。
+- 同一阻塞周期只支持一个 Waker，或多个唤醒源需要额外的生命周期协议；当前实现仍遵循 `waker.rs` 的限制。
+- Waker 的 `wake` 走既有状态转换：`Blocked -> Ready` 并入队；`Running -> SchedAction::Yield`，不保证立即抢占。
+
 调度器必须保证：
 
 - 恢复路径按 `context_type` 调用对应方法；K 固定 `Trap`；
@@ -120,7 +130,7 @@ applies_to:
 ## 9. 状态、action 与任务选择
 
 - `TaskState` 只暴露 `Ready`/`Running`/`Blocked`/`Exited`；
-- `SchedAction` 表达 `Yield`/`Block(id)`/`JustBlock`/`Exit`；
+- `SchedAction` 表达 `Yield`/`Block(id)`/`JustBlock`/`Exit`；`JustBlock` 可用于线程外部停车（`park_current`）和协程 `Pending`；
 - `push_prev_task` 中 `Blocked` 带 `block_queue_id` 时在锁内先降信号量再判断；K/idle 不入队；
 - `kschedule`/`uschedule` 的任务来源只有就绪队列；接收队列由 `uschedule` 第 1 步搬运；
 - 优先级不是 per-CPU；每进程一个综合值，合并各核最高优先级；idle 不贡献。

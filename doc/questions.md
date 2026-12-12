@@ -8,7 +8,7 @@
 - `leaning`：有倾向，未拍板。
 - `decided`：已决定；`详见` 指向 decision/design。
 - `dropped`：考虑过并放弃；保留，记录负结论。
-- 当前阶段：阶段 B 差异分析完成，设计文档已标 `decided`；Q-019、Q-058–Q-067、Q-069–Q-075 已全部关闭；Q-076 open，C0 已评审、C1+ 未开始。
+- 当前阶段：阶段 B 差异分析完成，设计文档已标 `decided`；Q-019、Q-058–Q-067、Q-069–Q-075、Q-077 已全部关闭；Q-076 open，C0 已评审、C1+ 未开始。
 - 优先级：`P0` 不解决就无法写当前切片的 design/plan；`P1` 当前切片可绕过、但下一片前必须解决；`P2` 重构完成前；`P3` 清理/以后。
 - 排序：`## Open`（open/leaning）按主题分节，每个主题内先 `P0 → P3`、同优先级按 `Q-ID` 升序；`## Closed`（decided/dropped）是单表，不按主题分节，整表先 `P0 → P3`、再按 `Q-ID` 升序。
 - P0 速查：暂无。
@@ -118,6 +118,7 @@
 | Q-073 | P1 | `TrapWaitQueue` 移出 `Scheduler` 后，C3–C6 的 `new_handler` / `trap_handler(scheduler)` 中间态如何处理？ | 实现 | trap/中间态/handler | C3–C6 不依赖 OS handler 测例；`new_handler` 临时为空实现/占位，不创建 handler；`trap_handler(scheduler)` 在中间态不是有效路径；这些切片只保证编译和指定走查；C7 用 `register_trap_handler` 替换并恢复 trap 处理 | C7 | [设计·trap](design/trap.md)、[C0](plans/0003-scheduler-refactor/c0-slices.md) | decided |
 | Q-074 | P1 | idle 入口的最终名称/ABI 是什么？应如何像 `api::trap_handler` 一样作为 API 提供？ | 接口 | idle/初始化/OS 适配 | 提供 `pub extern "C" fn idle_entry() -> !`（`api::idle_entry`），内含 `wfi` 循环；OS 用它创建 pid=0、独立内核栈的 idle Task，再调用 `register_idle_task(cpu_id, task) -> bool` 登记；调度器不自行创建 idle | C9 | [设计·同步中断与 idle](design/concurrency-and-idle.md)、[C0](plans/0003-scheduler-refactor/c0-slices.md) | decided |
 | Q-075 | P1 | `TrapInfo::handle` 委派子服务任务后，如何告知 handler 是否还要唤醒原任务？ | 接口 | trap/handler/唤醒 | `handle(&self, task) -> isize`：`0` 未委派、处理成功，handler 负责唤醒原任务；`1` 已委派给子服务任务，handler 不唤醒；`-1` 处理失败，handler 暂时 panic。由于要表达 `-1`，返回类型用 `isize` | C7 | [设计·trap](design/trap.md)、[C0](plans/0003-scheduler-refactor/c0-slices.md) | decided |
+| Q-077 | P1 | 外部等待队列如何唤醒线程？是否公开通用唤醒 API？ | 接口 | 阻塞/唤醒/Waker | 采用 Waker：`current_task_waker()` 创建当前线程的 Waker，外部队列保存并调用 `wake`；新增 `park_current()` 让线程以 `JustBlock` 停车；Waker 非拥有、无 Arc，调用方负责注销和生命周期；不公开 `wakeup_task` 裸指针 | — | [OS 契约](analysis/scheduler-refactor/os-contract.md)、[设计·调度循环](design/scheduling-loop/design.md)、[D-007](decisions/0007-thread-external-wake.md)、[Q-076](questions.md) | decided |
 | Q-002 | P2 | “事件源”接口是否改名？改成什么？ | 接口 | 接口/OS 适配 | 事件源已删除；旧问题关闭 | — | [0003 计划](plans/0003-scheduler-refactor/README.md) | dropped |
 | Q-004 | P2 | 删除 `TrapInfo::new_handler` / `IdleHandler` 后，trap 处理任务和 `SCHEDULER_WAIT_CONTEXT` 如何创建？ | 接口 | trap/初始化 | `new_handler` 的 handler 创建由 Q-070 取代并删除；`IdleHandler` 的结论保留 | — | [0003 计划](plans/0003-scheduler-refactor/README.md)、[Q-070](questions.md) | decided |
 | Q-017 | P2 | 多核唤醒/IPI 策略：恢复主动 IPI，还是只靠时钟中断？ | 实现 | 多核/唤醒 | 不主动 IPI；休眠核心由时钟中断唤醒 | — | [scheduler.rs:373](../src/schedule/scheduler.rs#L373)、[Q-050](questions.md) | decided |

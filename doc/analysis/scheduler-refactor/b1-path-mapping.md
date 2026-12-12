@@ -134,7 +134,7 @@ applies_to:
 | 项 | 内容 |
 |---|---|
 | 现行实现 | `CPU_NUM > 1` 或 `!is_coroutine()` 时切换到空栈；`thread_entry_phase2` 用 `set_action(JustBlock)` 读取旧 action，按 `Yield/Block/Exit/JustBlock` 设置状态并 `push_prev_task`；返回特权级/栈状态编码。[main_loop.rs:254](../../../src/main_loop.rs#L254)、[main_loop.rs:280](../../../src/main_loop.rs#L280) |
-| 目标设计 | 多核或 `context_type() != Coroutine` 时切换到空栈；`SchedAction` 设为 `JustBlock` 后按旧 action 设置 `Ready/Blocked/Exited`；`JustBlock` 报错；进入 `push_prev_task`。[scheduling-loop/design.md:229](../../design/scheduling-loop/design.md) |
+| 目标设计 | 多核或 `context_type() != Coroutine` 时切换到空栈；`SchedAction` 设为 `JustBlock` 后按旧 action 设置 `Ready/Blocked/Exited`；`JustBlock` 表示线程等待外部 Waker（`park_current`），不放入阻塞队列；进入 `push_prev_task`。[scheduling-loop/design.md:229](../../design/scheduling-loop/design.md) |
 | 差异 | `部分对齐`。`is_coroutine()` 要换成 `context_type() != Coroutine`；其余路径一致；`Irq` 替换。`thread_entry` 仍假设调用时已关中断，这与 A1 的 `resched` 约定一致。 |
 | 受影响接口 | `Irq`（间接）。 |
 

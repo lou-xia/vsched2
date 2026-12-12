@@ -42,7 +42,7 @@ status: draft
 | 地址空间 | 当前任务执行所依赖的地址空间 | 内核任务也可能属于某个进程 |
 | 上下文类型 | 最近一次保存的是线程、协程还是中断现场 | 决定恢复方式，优化：[影子任务](../kernel-shadow-task.md) |
 | `TaskState` | `Ready`、`Running`、`Blocked`、`Exited` | 目标不再使用 `Blocking`（Q-001） |
-| `SchedAction` | 下次主动交接的意图：`Yield`、`Block(id)`、`JustBlock`、`Exit` | 不是持久运行状态，普通 trap 不按该意图保存现场 |
+| `SchedAction` | 下次主动交接的意图：`Yield`、`Block(id)`、`JustBlock`、`Exit` | `JustBlock` 用于协程 `Pending` 或线程 `park_current` 等待 Waker；不是持久运行状态，普通 trap 不按该意图保存现场 |
 | 优先级 | 可运行候选之间的选择依据 | 接收队列摘要与任务优先级是不同数据 |
 
 ### 任务对象与恢复现场

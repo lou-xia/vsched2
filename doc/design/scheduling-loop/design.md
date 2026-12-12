@@ -243,7 +243,7 @@ handler 数量固定为 `CPU_NUM`；之后新建的只有子服务任务，不�
    1. `Action == Exit`：状态设为`Exited`；
    2. `Action == Yield`：状态设为`Ready`
    3. `Action == Block`：状态设为`Blocked`，且在调用`push_prev_task`时传入阻塞队列id；
-   4. `Action == JustBlock`：报错退出。
+   4. `Action == JustBlock`：状态设为 `Blocked`，不放入阻塞队列，等待外部 Waker 唤醒（`park_current`）。
 3. 进入 `push_prev_task`。
 
 ## 调度路径

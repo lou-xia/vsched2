@@ -35,6 +35,7 @@ applies_to:
 | T-07 | `restore_context()` 同时用于线程上下文和 trap 上下文 | 拆分为 `restore_thread_context()`（同特权级）和 `restore_trap_context()`（执行 `sret`/`iret`） | Q-064：避免 OS 按 TCB 类型猜语义 | `Task` 实现；`run_task`/`run_shadow_task` 调用点 | 签名/语义 |
 | T-08 | 没有上下文类型查询；只有 `is_coroutine() -> bool` | 新增 `context_type(&self) -> ContextType`，取值为 `Thread`/`Coroutine`/`Trap`；删除 `is_coroutine()` | `run_task`/`thread_entry` 据此选择协程分支、`restore_trap_context` 或 `restore_thread_context`；K 固定为 `Trap`；`is_coroutine` 无法表达 trap 上下文 | `Task` 实现；OS 保存上下文时维护该信息 | 新增/删除 |
 | T-09 | `state`/`set_state`/`set_action` 没有明确同步契约 | 状态锁保护 `TaskState` 与 `SchedAction`；访问器自身不获取锁，调用方必须持有 `state_lock`；锁覆盖完整读改写和与队列/通知的原子衔接 | Q-076：消除无锁访问和跨核竞态；当前任务等现有无锁路径需审计/改造 | `Task` 实现；调度器所有状态/action 调用点 | 语义；Q-076 |
+| T-10 | 线程没有外部 Waker/停车入口，Waker 仅由协程 `poll(cx)` 获得 | 新增 `current_task_waker() -> Waker` 和 `park_current()`；线程/协程共用 Waker 唤醒路径，线程用 `JustBlock` 停车 | Q-077：外部等待队列可保存 Waker 并直接 `wake`；不公开裸 `wakeup_task` | `api`/调度器；外部等待队列 | 新增；Q-077 |
 
 **说明**：T-03 已确定为只提供 `set_wake_data(u64)`、不提供 getter，任务从自身 TCB 读取。`u64` 单次原子写以 64 位目标为前提；若支持 32 位目标，需要另定原子写方案或排除该目标。
 

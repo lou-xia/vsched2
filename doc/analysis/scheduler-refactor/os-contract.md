@@ -98,7 +98,7 @@ applies_to:
 
 | 契约 | 内容 |
 |---|---|
-| 创建 | OS 使用 `api::idle_entry() -> !`（`pub extern "C"`，内含 `wfi` 循环）创建 pid=0 的 Task（不要求独立内核栈）；再调用 `register_idle_task(cpu_id, task) -> bool` 登记 |
+| 创建 | OS 使用 `api::idle_entry() -> !`（`pub extern "C"`，内含 `wfi` 循环）创建 pid=0 的 Task（同步入口，初始上下文为 `Thread`；不要求独立内核栈）；再调用 `register_idle_task(cpu_id, task) -> bool` 登记 |
 | 存储 | 调度器保存 per-CPU idle 指针；只在内核设置（Q-069） |
 | 选择 | K `Ready` 优先；K `Blocked`/`Running` 下无就绪/接收任务时选 idle；用户调度器空时 `into_kernel` 后选 idle |
 | 队列 | idle 不进就绪/阻塞队列、不贡献优先级 |

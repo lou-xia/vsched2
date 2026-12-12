@@ -95,7 +95,7 @@ K 的 `TaskState` 同时表示 trap 处理状态和 K 的生命周期：
 3. 调度循环的 `trap_entry` 中 ，K 的 pid/地址空间设为 U 所在进程，K 状态设为 `Blocked`。
 4. 以 K 为 `CURRENT_TASK` 进入内核调度器，可能选择 `trap_handler`，也可能选择优先级更高的内核任务。
 5. `trap_handler` 处理 trap；handler 不允许阻塞，阻塞式操作新建子服务任务。
-6. 未委派时 handler 完成后把 K 置为 `Ready`；委派给子服务任务时，由子服务任务在完成后把 K 置为 `Ready`。
+6. 未委派时 handler 完成后把 K 置为 `Ready`；委派给子服务任务时，由子服务任务在完成后调用 `complete_trap(task, is_shadow)`，把 K 置为 `Ready`。
 7. 内核调度循环优先直接恢复 K（Q-049）：在`run_shadow_task`中，`CURRENT_TASK = U`，K 变为 `Running`（无 K），调用 `K.restore_trap_context()` 恢复 U 的上下文；地址空间已在 `kschedule` 的 K `Ready` 分支切换。
 8. U 继续运行。
 

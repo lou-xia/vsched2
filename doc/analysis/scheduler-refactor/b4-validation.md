@@ -130,6 +130,7 @@ applies_to:
 | 子服务任务：阻塞 | 可能阻塞的 trap | 同上；子服务任务可以阻塞，不受 handler 不阻塞限制 | 走查 + 外部测例 |
 | 子服务任务：跨 vspace | K.pid != `CURRENT_VSPACE` | handler 创建属于目标 vspace 的子服务任务（创建动作可以发生在另一个 vspace）；handler 不切换 vspace；子服务任务全程在该 vspace 运行，不在任务内切换 vspace | 走查 + 外部测例 |
 | 子服务任务生命周期 | 任务完成 | 只处理一条 TrapInfo；完成后释放/唤醒原任务；不回到 handler 队列 | 走查 |
+| 子服务任务完成发布 | 调用 `complete_trap(task, is_shadow)` | K 只置 Ready、不入队；普通内核任务置 Ready 并入队；重复调用返回 false | 走查 + 外部测例 |
 | 中断/普通内核任务 | `is_shadow=false` | 任意 vspace 处理；不要求切换 | 走查 |
 | TrapInfo 生命周期 | 处理过程中任务/进程表项 | 处理完成前有效；完成后 `dealloc` 一次 | 走查 |
 | 队列满 | 填满 `TRAP_WAIT_QUEUE_SIZE` | panic（Q-057） | 走查 |

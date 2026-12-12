@@ -54,11 +54,12 @@ applies_to:
 | 编号 | 旧 | 新 | 理由 | 受影响 OS 代码 | 级别 |
 |---|---|---|---|---|---|
 | R-01 | `from_task(task)`：从被 trap 的任务取 trap 信息 | 不变：传入的总是 trap 上下文的内核态任务；K 与内核态被 trap 的任务同属这一类，不需要为 K 专门改语义 | K 的上下文就是 trap 上下文；不需要区分“K 特殊语义” | `TrapInfo` 实现；OS trap 入口需要取得 K | 语义不变；Q-058 已关闭 |
-| R-02 | `handle(&self, task: Option<*const ()>)`：处理 trap | `handle(...) -> isize`；`0`：未委派、处理成功，handler 负责唤醒原任务；`1`：已委派子服务任务，handler 不唤醒；`-1`：处理失败，handler 暂时 panic。实现内部判断内联/耗时/阻塞/跨 vspace；handler 不再自行决定唤醒 | Q-033/Q-024/Q-075；`isize` 用于表达 `-1` | `TrapInfo` 实现；handler 调用点 | 签名/语义；Q-075 |
+| R-02 | `handle(&self, task: Option<*const ()>)`：处理 trap | `handle(task: Option<*const ()>, is_shadow: bool) -> isize`；`0`：未委派、处理成功，handler 负责唤醒；`1`：已委派子服务任务，由子服务任务调用 `complete_trap(task, is_shadow)`，handler 不唤醒；`-1`：失败，handler 暂时 panic。实现内部判断内联/耗时/阻塞/跨 vspace；handler 不再自行决定唤醒 | Q-033/Q-024/Q-075/Q-078；`is_shadow` 区分 K 与普通内核任务 | `TrapInfo` 实现；handler 调用点 | 签名/语义 |
 | R-03 | `new_handler(scheduler)`：创建 trap 处理任务；池空时也会调用 | 删除；OS 创建每个 CPU 的 handler，调用 `register_trap_handler(cpu_id, task) -> bool` 交给调度器；调度器校验唯一并阻塞到对应 trap 队列；重复/非法登记返回 `false`；之后不再创建 handler | Q-070：统一 OS 创建/调度器登记，去掉调度器侧创建回调；C3–C6 中间态允许 `new_handler` 空实现/占位（Q-073） | OS 初始化代码；`TrapInfo` 实现 | 删除 + 新增；Q-070/Q-073 |
 | R-04 | `dealloc()`：每个 `from_task` 创建的实例调用一次 | 不变 | 生命周期由调度模块管理 | `TrapInfo` 实现 | 语义 |
 | R-05 | 没有供 OS 取得/登记 K 的接口 | 新增只读 `current_shadow_task() -> *mut ()`，返回已登记的 per-CPU K；新增 `register_shadow_task(cpu_id, task) -> bool`，OS 创建 K 后登记，调度器校验唯一并保存私有指针；重复/非法登记返回 `false`；不放入 VVAR，不对用户态开放 | Q-058/Q-072：K 由 OS 创建/登记，OS 必须在调用 `trap_entry` 前把上下文保存到 K | OS trap 入口；内核初始化 | 新增 |
 | R-06 | 没有“一条 TrapInfo 一个任务”的创建说明 | 耗时、阻塞、跨 vspace 三种情况由 `TrapInfo::handle` 创建子服务任务；该任务只处理这一条 TrapInfo，不访问 `TrapWaitQueue`，可阻塞/中断，不属于 handler 池；它从创建起属于目标 vspace，不在任务内切换 vspace，可以从一个 vspace 中创建属于另一个 vspace 的子服务任务 | 与 handler 区分；handler 不阻塞，子服务任务没有 handler 限制 | OS 的 `TrapInfo::handle` 实现 | 语义；Q-061 补充 |
+| R-07 | 子服务任务完成后没有发布 K/原任务的接口 | 新增 `complete_trap(task, is_shadow) -> bool`：K 只置 `Ready`、不入队；普通内核任务置 `Ready` 并入队；task/参数按完成发布转移所有权；重复/已退出返回 `false` | Q-078：子服务任务由 OS 实现，不能直接操作状态/队列 | OS 子服务任务；`api`/调度器 | 新增；Q-078 |
 
 **说明**：启动时由 OS 创建、`register_trap_handler` 登记的 handler 与后续新建的任务不是同一类型：
 
@@ -151,11 +152,12 @@ applies_to:
 | Q-072 | OS 创建每 CPU K，`register_shadow_task(cpu_id, task) -> bool` 登记；`current_shadow_task()` 返回已登记 K；调度器只保存/校验 | [kernel-shadow-task.md](../../design/kernel-shadow-task.md) |
 | Q-073 | C3–C6 不依赖 OS handler 测例；`new_handler` 临时空实现/占位，C7 用 `register_trap_handler` 替换 | [trap.md](../../design/trap.md) |
 | Q-074 | `api::idle_entry() -> !` 提供 idle 入口；OS 创建 idle Task 后 `register_idle_task` 登记 | [concurrency-and-idle.md](../../design/concurrency-and-idle.md) |
-| Q-075 | `TrapInfo::handle(...) -> isize`：`0` 未委派（handler 唤醒）、`1` 已委派（handler 不唤醒）、`-1` 失败（暂时 panic）；用 `isize` 表达 `-1` | [trap.md](../../design/trap.md) |
+| Q-075 | `TrapInfo::handle(task, is_shadow) -> isize`：`0` 未委派（handler 唤醒）、`1` 已委派（子服务任务调用完成发布）、`-1` 失败（暂时 panic） | [trap.md](../../design/trap.md) |
+| Q-078 | 子服务任务完成后调用 `complete_trap(task, is_shadow)`；`is_shadow` 区分 K 与普通内核任务；task/参数按完成发布转移所有权 | [trap.md](../../design/trap.md)、[os-contract.md](os-contract.md) |
 
 ## 结论
 
-- 真正会改变 OS 代码的接口有 5 组：`Task`（T-01/T-02/T-03/T-07/T-08）、`Context`（C-01/C-02）、`TrapInfo`（R-01/R-03/R-05/R-06）、`Irq`（I-01/I-02）、初始化/唤醒 API（N-01–N-06、E-06/E-07）。
+- 真正会改变 OS 代码的接口有 5 组：`Task`（T-01/T-02/T-03/T-07/T-08）、`Context`（C-01/C-02）、`TrapInfo`（R-01/R-03/R-05/R-06/R-07）、`Irq`（I-01/I-02）、初始化/唤醒 API（N-01–N-06、E-06/E-07）。
 - 内部结构变更集中在事件源删除、trap 队列重写、接收队列新增、per-CPU 栈池；它们本身不改 OS 签名，但会改变调用顺序和初始化时机。
 - Q-058–Q-067、Q-069–Q-075 已全部关闭：K 通过 `current_shadow_task()` 获取；`trap_entry` 不再调用 `push_prev_task`；`Task` 恢复接口拆分；发送方优先级来源由进程约定；handler 由 OS 创建并登记；idle 由 OS 登记、调度器管理；接收队列布局已定。
 - `design/` 已按用户确认标为 `decided`。

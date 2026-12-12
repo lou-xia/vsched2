@@ -126,7 +126,7 @@ applies_to:
 | 现行实现 | `TrapWaitQueue` 是事件源；共享 `idle_handlers` 阻塞队列，池空时调用 `TrapInfo::new_handler` 新建；handler 按运行时的 `cpu_id()` 选择队列；处理前 `handler.set_pid(pid)` 并 `switch_vspace(pid)`；处理后按任务状态置 `Ready`/`Exited` 并放回任务所属调度器。[trap_wait_queue.rs:114](../../../src/schedule/trap_wait_queue.rs#L114)、[trap_wait_queue.rs:201](../../../src/schedule/trap_wait_queue.rs#L201) |
 | 目标设计 | 每 CPU 一个 handler，只在初始化时创建；handler 循环从固定 cpuid 的队列取 trap、不阻塞；不调用 `switch_vspace`；调用 `TrapInfo::handle`：返回 0 时 handler 唤醒；返回 1 时已委派、handler 不唤醒；返回 -1 时暂时 panic；耗时/阻塞/跨 vspace 由 handle 创建属于目标 vspace 的子服务任务（子服务任务不切 vspace；创建动作可以发生在另一个 vspace）。[trap.md:34](../../design/trap.md)、[scheduling-loop/design.md:203](../../design/scheduling-loop/design.md) |
 | 差异 | `冲突`。共享池/动态创建、运行时选队列、handler 内切换 vspace、`TrapItem` 无 `is_shadow` 都与目标相反。 |
-| 受影响接口 | `register_trap_handler`、`TrapItem`、`Scheduler::push_trap`、`switch_vspace`、`Task::pid/set_pid`。 |
+| 受影响接口 | `register_trap_handler`、`complete_trap`、`TrapItem`、`Scheduler::push_trap`、`switch_vspace`、`Task::pid/set_pid`。 |
 | 关联 Q | Q-058/Q-061/Q-070 已关闭。 |
 
 ### P-10 `thread_entry`

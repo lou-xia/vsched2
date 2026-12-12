@@ -213,7 +213,7 @@ handler 由 OS 在**内核初始化时创建**，通过 `register_trap_handler(c
 2. 从 `TrapWaitQueue` 取得一条 TrapInfo 和原任务：
    1. 未取到：阻塞等待队列；唤醒后返回第 2 步；
    2. 取到：继续；
-3. 调用 `TrapInfo::handle(task)`；由实现内部判断简单/耗时/阻塞/跨 vspace，并按返回值处理：
+3. 调用 `TrapInfo::handle(task, is_shadow)`；由实现内部判断简单/耗时/阻塞/跨 vspace，并按返回值处理：
    1. 返回 `0`：未委派，处理成功；进入第 4 步，由 handler 唤醒原任务；
    2. 返回 `1`：已委派给子服务任务；handler 不唤醒，返回第 2 步；
    3. 返回 `-1`：处理失败；handler 暂时 panic。
@@ -227,7 +227,7 @@ handler 由 OS 在**内核初始化时创建**，通过 `register_trap_handler(c
 - 由 `TrapInfo::handle` 在耗时、阻塞、跨 vspace 三种情况下创建；
 - 只处理一条 TrapInfo，不直接访问 `TrapWaitQueue`；
 - 可阻塞/中断，不受 handler 的“不阻塞/不切 vspace”限制；从创建起属于目标 vspace，不在任务内切换 vspace；可以在一个 vspace 中创建属于另一个 vspace 的子服务任务；
-- 完成后由子服务任务负责唤醒原任务（K 置 `Ready`；普通内核任务入队）并释放自己；handler 不重复唤醒。
+- 完成后由子服务任务调用 `complete_trap(task, is_shadow)` 发布原任务（K 置 `Ready`；普通内核任务入队），再释放自己；handler 不重复唤醒。
 
 handler 数量固定为 `CPU_NUM`；之后新建的只有子服务任务，不新建 handler（Q-061/Q-070）。
 

@@ -1,18 +1,22 @@
+// C1 审核：IRQ 操作统一从 Irq/IrqGuard 导入，不再直接使用 kernel_guard。
+// 依据：doc/design/irq-interface.md「规则与不变量」I-01/I-02。
+// C2-05 审核：在 C1 的 IRQ 保护内增加短状态锁；两者不互相替代，依据 Q-076。
 #[cfg(feature = "vdso_only")]
 use crate::{
     block_and_wake::block_queue,
     current::{
         get_current_task, get_user_addr, get_user_data, BLOCK_QUEUES, STACK_HANDLER, USER_SCHEDULER,
     },
+    irq::IrqGuard,
     schedule::scheduler::Scheduler,
     set_pre_stack,
     stack::StackHandler,
-    SMPVirtImpl, SchedAction, StackVirtImpl, Task, TaskVirtImpl, TrapInfo, TrapInfoVirtImpl, SMP,
+    task_state::TaskStateGuard,
+    Irq, IrqVirtImpl, SMPVirtImpl, SchedAction, StackVirtImpl, Task, TaskVirtImpl, TrapInfo,
+    TrapInfoVirtImpl, SMP,
 };
 #[cfg(feature = "vdso_only")]
 use core::{pin::Pin, sync::atomic::Ordering};
-#[cfg(feature = "vdso_only")]
-use kernel_guard::{BaseGuard, IrqSave};
 #[cfg(feature = "vdso_only")]
 use spin::mutex::SpinMutex;
 #[cfg(feature = "vdso_only")]
@@ -275,6 +279,9 @@ pub extern "C" fn user_init(vspace: *mut ()) {
 #[cfg(feature = "vdso_only")]
 #[unsafe(no_mangle)]
 pub extern "C" fn push_task_into_current(task: *const ()) -> bool {
+    // C1 审核：在就绪队列锁之前保护本核，防止中断重入同一把锁。
+    // 依据：doc/analysis/reentrancy/outside-loop-apis.md「4. 就绪队列入队 API」。
+    let _irq = IrqGuard::new();
     let scheduler = USER_SCHEDULER.get().unwrap();
     unsafe { scheduler.push_task(TaskVirtImpl::from_ptr(task)).is_ok() }
 }
@@ -289,6 +296,9 @@ pub extern "C" fn push_task_into_current(task: *const ()) -> bool {
 #[cfg(feature = "vdso_only")]
 #[unsafe(no_mangle)]
 pub extern "C" fn push_task(task: *const ()) -> bool {
+    // C1 审核：先保护本核，再读取 cpu_id/IN_KERNEL 和获取就绪队列锁。
+    // 依据：doc/analysis/reentrancy/outside-loop-apis.md「4. 就绪队列入队 API」。
+    let _irq = IrqGuard::new();
     let task = unsafe { TaskVirtImpl::from_ptr(task) };
     let cpu_id = SMPVirtImpl::cpu_id();
     let in_kernel = get_vvar_data!(IN_KERNEL)[cpu_id].load(Ordering::Acquire);
@@ -335,6 +345,9 @@ pub extern "C" fn push_task(task: *const ()) -> bool {
 #[cfg(feature = "vdso_only")]
 #[unsafe(no_mangle)]
 pub extern "C" fn push_task_into_process(task: *const (), pid: usize) -> bool {
+    // C1 审核：目标可能就是当前进程，入队前也需本核 IRQ 保护；不改变本接口的旧路由。
+    // 依据：doc/analysis/reentrancy/outside-loop-apis.md「4. 就绪队列入队 API」。
+    let _irq = IrqGuard::new();
     if get_vvar_data!(PROCESS_INFO_TABLE).table[pid]
         .valid
         .load(Ordering::Acquire)
@@ -358,10 +371,13 @@ pub extern "C" fn push_task_into_process(task: *const (), pid: usize) -> bool {
 
 /// 当前地址空间
 ///
-/// 需要在关中断环境下调用。
+/// 内部通过 Irq 接口保护 per-CPU 访问；用户实现为 no-op。
 #[cfg(feature = "vdso_only")]
 #[unsafe(no_mangle)]
 pub extern "C" fn current_vspace() -> usize {
+    // C1 审核：保护 cpu_id 与 per-CPU 槽位读取，避免内核中断迁移后使用旧 CPU 编号。
+    // 依据：doc/analysis/reentrancy/outside-loop-apis.md「6. 当前任务/栈 API」。
+    let _irq = IrqGuard::new();
     get_vvar_data!(CURRENT_VSPACE)[SMPVirtImpl::cpu_id()].load(Ordering::Acquire)
 }
 
@@ -382,19 +398,25 @@ pub extern "C" fn trap_handler(scheduler: *const ()) {
 ///
 /// 可能未初始化，此时会返回空指针。
 ///
-/// 需要在关中断环境下调用。
+/// 内部通过 Irq 接口保护 per-CPU 访问；用户实现为 no-op。
 #[cfg(feature = "vdso_only")]
 #[unsafe(no_mangle)]
 pub extern "C" fn current_task_ptr() -> *const () {
+    // C1 审核：把本次 per-CPU 读取的 IRQ 前置条件收进接口，用户实现仍为 no-op。
+    // 依据：doc/analysis/reentrancy/outside-loop-apis.md「6. 当前任务/栈 API」。
+    let _irq = IrqGuard::new();
     get_vvar_data!(CURRENT_TASK)[SMPVirtImpl::cpu_id()].load(Ordering::Acquire)
 }
 
 /// 设置当前任务指针，返回之前的值。
 ///
-/// 需要在关中断环境下调用。
+/// 内部通过 Irq 接口保护 per-CPU 访问；跨调用的身份交接仍需调用方保护。
 #[cfg(feature = "vdso_only")]
 #[unsafe(no_mangle)]
 pub extern "C" fn set_current_task_ptr(task: *const ()) -> *const () {
+    // C1 审核：只保护本次身份指针交换；跨调用的完整任务交接仍由调用方保护。
+    // 依据：doc/analysis/reentrancy/outside-loop-apis.md「6. 当前任务/栈 API」。
+    let _irq = IrqGuard::new();
     assert!(
         task.is_null() == false,
         "set_current_task_ptr: task is null"
@@ -412,6 +434,9 @@ pub extern "C" fn set_current_task_ptr(task: *const ()) -> *const () {
 #[cfg(feature = "vdso_only")]
 #[unsafe(no_mangle)]
 pub extern "C" fn take_current_stack() -> *mut () {
+    // C1 审核：保护本次 per-CPU 栈访问；不能替代调用方对整个保存/换栈过程的保护。
+    // 依据：doc/design/irq-interface.md「resched 与 take_current_stack」。
+    let _irq = IrqGuard::new();
     let cpu_id = SMPVirtImpl::cpu_id();
     // 此处使用任务特权级而非当前特权级，这样才能获取与任务对应的栈。
     if get_current_task().is_kernel() {
@@ -431,12 +456,17 @@ pub extern "C" fn take_current_stack() -> *mut () {
 #[cfg(feature = "vdso_only")]
 #[unsafe(no_mangle)]
 pub extern "C" fn yield_now() {
+    // C1 审核：先 disable 再取当前任务；切换跨越函数执行，不能依赖局部 guard 析构。
+    // 依据：doc/design/irq-interface.md「resched 与 take_current_stack」。
+    let state = IrqVirtImpl::disable();
     let current = get_current_task();
-    current.set_action(crate::SchedAction::Yield);
-    current.set_irq_state(IrqSave::acquire());
+    // C2-05 审核：短锁只覆盖 action 写入，resched 前已释放；依据 OS 契约 Q-076。
+    TaskStateGuard::new(current).set_action(SchedAction::Yield);
+    current.set_irq_state(state);
     current.resched();
     let state = current.get_irq_state();
-    IrqSave::release(state);
+    // C1 审核：本任务恢复运行后，再经同一域的 Irq 实现恢复保存的状态。
+    IrqVirtImpl::restore(state);
 }
 
 /// 协程让出
@@ -452,6 +482,9 @@ impl YieldFuture {
 #[cfg(feature = "vdso_only")]
 #[unsafe(no_mangle)]
 pub extern "C" fn yield_poll(fut: *mut YieldFuture, cx: &mut core::task::Context<'_>) -> Poll<()> {
+    // C1 审核：保护当前任务/action 的短访问；poll 返回前恢复 IRQ，实际切换由循环完成。
+    // 依据：doc/analysis/reentrancy/outside-loop-apis.md「7. 调度 API」。
+    let _irq = IrqGuard::new();
     let fut = unsafe { &mut *fut };
     if fut.0 {
         // 已让出
@@ -460,7 +493,8 @@ pub extern "C" fn yield_poll(fut: *mut YieldFuture, cx: &mut core::task::Context
         // 未让出
         fut.0 = true;
         let current = get_current_task();
-        current.set_action(crate::SchedAction::Yield);
+        // C2-05 审核：短锁只覆盖 action 写入，resched 前已释放；依据 OS 契约 Q-076。
+        TaskStateGuard::new(current).set_action(SchedAction::Yield);
         Poll::Pending
     }
 }
@@ -471,9 +505,13 @@ async_api!(yield_now_async, YieldFuture, yield_poll);
 #[cfg(feature = "vdso_only")]
 #[unsafe(no_mangle)]
 pub extern "C" fn exit() {
+    // C1 审核：退出路径不返回；先保护当前任务，并显式保存状态，不等待 guard 析构。
+    // 依据：doc/design/irq-interface.md「resched 与 take_current_stack」。
+    let state = IrqVirtImpl::disable();
     let current = get_current_task();
-    current.set_action(crate::SchedAction::Exit);
-    current.set_irq_state(IrqSave::acquire());
+    // C2-05 审核：状态锁不跨退出/非局部跳转；依据 OS 契约 Q-076。
+    TaskStateGuard::new(current).set_action(SchedAction::Exit);
+    current.set_irq_state(state);
     current.resched();
     unreachable!();
 }
@@ -491,6 +529,9 @@ impl ExitFuture {
 #[cfg(feature = "vdso_only")]
 #[unsafe(no_mangle)]
 pub extern "C" fn exit_poll(fut: *mut ExitFuture, cx: &mut core::task::Context<'_>) -> Poll<()> {
+    // C1 审核：只保护本次 poll 的任务/action 访问；本函数不直接切换或回收任务。
+    // 依据：doc/analysis/reentrancy/outside-loop-apis.md「7. 调度 API」。
+    let _irq = IrqGuard::new();
     let fut = unsafe { &mut *fut };
     if fut.0 {
         // 已退出
@@ -499,7 +540,8 @@ pub extern "C" fn exit_poll(fut: *mut ExitFuture, cx: &mut core::task::Context<'
         // 未退出
         fut.0 = true;
         let current = get_current_task();
-        current.set_action(crate::SchedAction::Exit);
+        // C2-05 审核：状态锁不跨退出/非局部跳转；依据 OS 契约 Q-076。
+        TaskStateGuard::new(current).set_action(SchedAction::Exit);
         Poll::Pending
     }
 }
@@ -530,6 +572,9 @@ pub extern "C" fn alloc_block_queue() -> u32 {
 #[cfg(feature = "vdso_only")]
 #[unsafe(no_mangle)]
 pub extern "C" fn free_block_queue(id: u32) -> bool {
+    // C1 审核：释放时会获取阻塞队列锁，必须先保护本核，避免中断同锁重入。
+    // 依据：doc/design/irq-interface.md「规则与不变量」；队列生命周期不在 C1 改动。
+    let _irq = IrqGuard::new();
     BLOCK_QUEUES.free(id)
 }
 
@@ -549,6 +594,9 @@ pub extern "C" fn current_block_queue_ptr(id: u32) -> *const () {
 #[cfg(feature = "vdso_only")]
 #[unsafe(no_mangle)]
 pub extern "C" fn block_queue_len(id: u32) -> usize {
+    // C1 审核：查询也会取得阻塞队列锁，不能只给写操作加 IRQ 保护。
+    // 依据：doc/design/irq-interface.md「规则与不变量」。
+    let _irq = IrqGuard::new();
     match BLOCK_QUEUES.get(id) {
         Some(queue) => queue.len(),
         None => 0,
@@ -571,12 +619,17 @@ pub extern "C" fn block_queue_len(id: u32) -> usize {
 #[cfg(feature = "vdso_only")]
 #[unsafe(no_mangle)]
 pub extern "C" fn block(id: u32) {
+    // C1 审核：先 disable 再读取当前任务；显式保存 IRQ 状态跨越阻塞/恢复过程。
+    // 依据：doc/design/irq-interface.md「resched 与 take_current_stack」。
+    let state = IrqVirtImpl::disable();
     let current = get_current_task();
-    current.set_action(SchedAction::Block(id));
-    current.set_irq_state(IrqSave::acquire());
+    // C2-05 审核：只记录意图，不在上下文保存前发布 Blocked；依据 thread_entry 时序。
+    TaskStateGuard::new(current).set_action(SchedAction::Block(id));
+    current.set_irq_state(state);
     current.resched();
     let state = current.get_irq_state();
-    IrqSave::release(state);
+    // C1 审核：只有本任务重新运行后才恢复原 IRQ 状态，不无条件开中断。
+    IrqVirtImpl::restore(state);
 }
 
 /// 协程阻塞的状态数据。
@@ -605,6 +658,9 @@ impl BlockFuture {
 #[cfg(feature = "vdso_only")]
 #[unsafe(no_mangle)]
 pub extern "C" fn block_poll(fut: *mut BlockFuture, cx: &mut core::task::Context<'_>) -> Poll<()> {
+    // C1 审核：短暂保护当前任务/action；guard 不跨 Poll::Pending 后的调度过程。
+    // 依据：doc/analysis/reentrancy/outside-loop-apis.md「7. 调度 API」。
+    let _irq = IrqGuard::new();
     let _ = cx;
     let fut = unsafe { &mut *fut };
     if fut.parked {
@@ -612,7 +668,8 @@ pub extern "C" fn block_poll(fut: *mut BlockFuture, cx: &mut core::task::Context
         return Poll::Ready(());
     }
     let current = get_current_task();
-    current.set_action(SchedAction::Block(fut.id));
+    // C2-05 审核：action 与异步唤醒互斥；实际阻塞留到 poll 返回之后。
+    TaskStateGuard::new(current).set_action(SchedAction::Block(fut.id));
     fut.parked = true;
     Poll::Pending
 }
@@ -625,6 +682,9 @@ async_api!(block_async, BlockFuture, block_poll);
 #[cfg(feature = "vdso_only")]
 #[unsafe(no_mangle)]
 pub extern "C" fn wake(id: u32) -> bool {
+    // C1 审核：在阻塞队列锁之前关本核 IRQ，函数返回时按原状态恢复。
+    // 依据：doc/design/irq-interface.md「规则与不变量」；不改变通知计数语义。
+    let _irq = IrqGuard::new();
     block_queue::wake(id)
 }
 
@@ -635,6 +695,9 @@ pub extern "C" fn wake(id: u32) -> bool {
 #[cfg(feature = "vdso_only")]
 #[unsafe(no_mangle)]
 pub extern "C" fn wake_all(id: u32) -> usize {
+    // C1 审核：保护整次批量唤醒中的队列操作；与嵌套 push_task 的 guard 按原状态配对。
+    // 依据：doc/design/irq-interface.md「验证」的嵌套 disable/restore 要求。
+    let _irq = IrqGuard::new();
     block_queue::wake_all(id, false)
 }
 
@@ -644,6 +707,9 @@ pub extern "C" fn wake_all(id: u32) -> usize {
 #[cfg(feature = "vdso_only")]
 #[unsafe(no_mangle)]
 pub extern "C" fn wake_all_including_future(id: u32) -> usize {
+    // C1 审核：永久放行同样访问队列锁，需要先做本核保护；保留原唤醒语义。
+    // 依据：doc/design/irq-interface.md「规则与不变量」。
+    let _irq = IrqGuard::new();
     block_queue::wake_all(id, true)
 }
 
@@ -655,6 +721,9 @@ pub extern "C" fn wake_all_including_future(id: u32) -> usize {
 #[cfg(feature = "vdso_only")]
 #[unsafe(no_mangle)]
 pub extern "C" fn wake_task(id: u32, task: *const ()) -> bool {
+    // C1 审核：定向唤醒也必须在获取队列锁、修改任务状态前保护本核。
+    // 依据：doc/analysis/reentrancy/outside-loop-apis.md「7. 调度 API」。
+    let _irq = IrqGuard::new();
     let task = unsafe { TaskVirtImpl::from_ptr(task) };
     block_queue::wake_task(id, task)
 }

@@ -9,7 +9,8 @@
 use core::{marker::PhantomPinned, pin::Pin, sync::atomic::Ordering};
 
 use heapless::Deque;
-use kernel_guard::{BaseGuard, IrqSave};
+// C1 审核：移除直接 kernel_guard 引入，handler 改从下方 Irq 接口控制中断。
+// 依据：doc/design/irq-interface.md「规则与不变量」I-01。
 use lazyinit::LazyInit;
 use spin::mutex::Mutex;
 use vdso_helper::{get_vvar_data, log::warn};
@@ -24,10 +25,14 @@ fn switch_vspace(vspace_pid: usize) { /*先空着吧*/
 use crate::{
     current::{get_current_task, BLOCK_QUEUES, USER_SCHEDULER},
     schedule::{event_source::EventSource, scheduler::Scheduler},
-    SMPVirtImpl, Task, TaskState, TaskVirtImpl, TrapInfo, TrapInfoVirtImpl,
+    Irq, IrqVirtImpl, SMPVirtImpl, Task, TaskState, TaskVirtImpl, TrapInfo, TrapInfoVirtImpl,
     TrapInfo_FnIndex::handle,
     CPU_NUM, HIGHEST_PRIORITY, LOWEST_PRIORITY, SMP, TRAP_WAIT_QUEUE_SIZE,
 };
+
+// C2-03 审核：内部状态锁封装只用于实现/测试；纯接口构建不依赖该模块。
+#[cfg(any(feature = "vdso_only", test))]
+use crate::task_state::TaskStateGuard;
 
 const INACTIVE_PRIORITY: isize = LOWEST_PRIORITY + 1;
 const ACTIVE_PRIORITY: isize = HIGHEST_PRIORITY;
@@ -81,7 +86,9 @@ impl TrapWaitQueue {
             };
             // self.handlers[cpuid].init_once(handler);
             // let handler = *self.handlers[cpuid].get().unwrap();
-            assert!(BLOCK_QUEUES.block_or_resume(*self.idle_handlers, handler));
+            // C2-07 审核：初始化也遵守状态锁契约；本函数不持锁进入任务运行。
+            let state_guard = TaskStateGuard::new(handler);
+            assert!(BLOCK_QUEUES.block_or_resume(*self.idle_handlers, handler, &state_guard));
         }
     }
 
@@ -114,7 +121,9 @@ fn get_idle_handler(queue: u32) -> Option<&'static TaskVirtImpl> {
 pub(crate) fn trap_handler(scheduler: &Scheduler) {
     use crate::block;
 
-    let _state = IrqSave::acquire(); // 关中断
+    // C1 审核：以 Irq 接口替换 IrqSave；handler 不正常返回，不依赖局部 guard 的 Drop。
+    // 依据：doc/design/irq-interface.md「规则与不变量」I-01；不改 handler 的调度逻辑。
+    let _state = IrqVirtImpl::disable();
     let queue = &scheduler.trap_wait_queue;
     // let cpuid = SMPVirtImpl::cpu_id();
     // let queue = &self.queues[cpuid];
@@ -139,20 +148,27 @@ pub(crate) fn trap_handler(scheduler: &Scheduler) {
             let pid = task.map_or(0, Task::pid);
             handler.set_pid(pid);
             switch_vspace(pid);
-            trap_info.handle(task.map(|t| t.to_ptr()));
+            // C2-04 审核：先接入 isize ABI；旧 handler 仅允许同步成功，委派生命周期在 C7 实施。
+            // 不忽略返回 1，否则仍会重复唤醒并释放子服务任务使用的 TrapInfo。
+            match trap_info.handle(task.map(|t| t.to_ptr())) {
+                0 => (),
+                1 => panic!("delegated trap handling requires C7 ownership support"),
+                -1 => panic!("trap handler failed"),
+                value => panic!("invalid trap handler result: {value}"),
+            }
             if let Some(task) = &task {
-                let guard = task.state_lock_acquire();
-                let old_state = task.state();
+                // C2-10 审核：状态判断到就绪队列发布保持一把锁，防止与其它唤醒重复入队。
+                let guard = TaskStateGuard::new(task);
+                let old_state = guard.state();
                 if old_state == TaskState::Blocked {
-                    task.set_state(TaskState::Ready);
+                    guard.set_state(TaskState::Ready);
                 }
                 // 系统调用exit等情况会在处理过程中将任务设置为Exited，不应再次入队。
                 let exited = old_state == TaskState::Exited;
-                task.state_lock_release(guard);
 
                 // 这里多加的这层判断是为了避免在任务已经退出的情况下，仍然将其放入调度器的就绪队列中。
                 // 没有验证过删掉是不是也可以，但是逻辑上看应该是需要的。因为有exit系统调用。
-                if !exited {
+                if old_state == TaskState::Blocked {
                     let scheduler = if task.is_kernel() {
                         get_vvar_data!(KERNEL_SCHEDULER).load(Ordering::Acquire)
                     } else {
@@ -172,8 +188,10 @@ pub(crate) fn trap_handler(scheduler: &Scheduler) {
                     //         .highest_prio
                     //         .store(new_prio, Ordering::Release);
                     // }
-                } else {
+                } else if exited {
                     // 这里应该加上释放任务的逻辑，否则无法处理exit系统调用的情况。
+                    // C2-10 审核：销毁前先释放保存在 TCB 内的状态锁；依据 dealloc 契约。
+                    drop(guard);
                     task.dealloc();
                 }
             }

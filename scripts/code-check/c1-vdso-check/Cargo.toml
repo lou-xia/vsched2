@@ -1,0 +1,9 @@
+[package]
+name = "vsched2-c1-vdso-check"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+# C1 审核：与主仓 vdso_helper 固定同一 revision，避免验证工具自行升级生成器。
+build_vdso = { git = "https://github.com/rosy233333/vdso_crate_template.git", rev = "5ed6e9c074e6cf803ca68d642ec075f2cb2ec3d3" }

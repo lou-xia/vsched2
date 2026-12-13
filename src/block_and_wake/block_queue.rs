@@ -33,9 +33,14 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use heapless::Deque;
 use spin::mutex::Mutex;
 
-use crate::current::{get_current_task, BLOCK_QUEUES};
-use crate::interface::{Task, TaskState, TaskVirtImpl, BLOCK_QUEUE_NUM, BLOCK_QUEUE_SIZE};
-use crate::SchedAction;
+#[cfg(feature = "vdso_only")]
+use crate::current::BLOCK_QUEUES;
+// C2-07 审核：状态访问只能通过调用方持有的 guard；依据 Q-076。
+use crate::interface::{TaskState, TaskVirtImpl, BLOCK_QUEUE_NUM, BLOCK_QUEUE_SIZE};
+#[cfg(any(feature = "vdso_only", test))]
+use crate::task_state::TaskStateGuard;
+#[cfg(feature = "vdso_only")]
+use crate::{SchedAction, Task};
 
 /// 永久放行的通知计数值
 const PERMANENT_RELEASE: isize = isize::MAX;
@@ -63,7 +68,7 @@ impl BlockQueues {
     }
 }
 
-#[cfg(feature = "vdso_only")]
+#[cfg(any(feature = "vdso_only", test))]
 impl BlockQueues {
     /// 分配一条空闲队列，返回其队列号；若无空闲队列则返回`None`。
     pub(crate) fn alloc(&self) -> Option<u32> {
@@ -117,16 +122,23 @@ impl BlockQueues {
     ///
     /// 阻塞队列号不对应已分配的队列时，同样返回`false`并置为`Ready`，
     /// 以避免任务永久阻塞在无效队列上。
-    pub(crate) fn block_or_resume(&self, id: u32, task: &'static TaskVirtImpl) -> bool {
+    // C2-07 审核：从检测通知到发布最终状态均持任务锁；唤醒先出队、解队列锁后再取任务锁。
+    pub(crate) fn block_or_resume(
+        &self,
+        id: u32,
+        task: &'static TaskVirtImpl,
+        guard: &TaskStateGuard<'_>,
+    ) -> bool {
+        guard.assert_task(task);
         let blocked = match self.get(id) {
             Some(queue) => queue.block_task(task),
             None => false,
         };
         if blocked {
-            task.set_state(TaskState::Blocked);
+            guard.set_state(TaskState::Blocked);
             true
         } else {
-            task.set_state(TaskState::Ready);
+            guard.set_state(TaskState::Ready);
             false
         }
     }
@@ -158,7 +170,7 @@ impl BlockQueue {
     }
 }
 
-#[cfg(feature = "vdso_only")]
+#[cfg(any(feature = "vdso_only", test))]
 impl BlockQueue {
     /// 尝试阻塞`task`。
     ///
@@ -225,34 +237,25 @@ impl BlockQueue {
     /// `including_future`为`true`时，把通知计数置为永久放行，之后到来的任务也不会阻塞；
     /// 为`false`时，只在通知计数为负（即确实有阻塞任务）时置为0。
     ///
-    /// 每次取出一个任务后都会释放队列锁，因此可以在取出任务后安全地调用`wake`
-    /// （其内部会获取就绪队列锁）。
+    /// C2-07 审核：锁内截取本次任务快照，解锁后逐项唤醒；新的等待者不属于本次快照。
     pub(crate) fn notify_all<F>(&self, including_future: bool, mut wake: F) -> usize
     where
         F: FnMut(&'static TaskVirtImpl),
     {
-        {
+        // C2-07 审核：在队列锁内截取本次唤醒快照，计数与任务一起交接；依据 Q-076。
+        // 旧实现先清计数再逐项解锁出队，会让并发 wake/block 看到不一致的计数。
+        let tasks = {
             let mut inner = self.state.lock();
             if including_future {
                 inner.notifications = PERMANENT_RELEASE;
             } else if inner.notifications < 0 {
                 inner.notifications = 0;
             }
-        }
-        let mut count = 0;
-        loop {
-            // 在锁内只取出任务，锁外再唤醒，避免在持有队列锁时获取就绪队列锁。
-            let task = {
-                let mut inner = self.state.lock();
-                inner.tasks.pop_front()
-            };
-            match task {
-                Some(task) => {
-                    wake(task);
-                    count += 1;
-                }
-                None => break,
-            }
+            core::mem::take(&mut inner.tasks)
+        };
+        let count = tasks.len();
+        for task in tasks {
+            wake(task);
         }
         count
     }
@@ -266,7 +269,7 @@ impl BlockQueue {
         let Some(index) = inner.tasks.iter().position(|t| core::ptr::eq(*t, task)) else {
             return false;
         };
-        // position已保证index有效；swap_remove_front保持O(1)，但会把原队尾的任务换到index处。
+        // C2-07 审核：定向移除保持旧 O(1) 行为；不承诺其它等待者的严格 FIFO 次序。
         inner.tasks.swap_remove_front(index);
         if inner.notifications != PERMANENT_RELEASE {
             inner.notifications += 1;
@@ -288,7 +291,7 @@ impl BlockQueue {
 /// 把任务放回它所属的就绪队列，返回是否成功。
 ///
 /// 通过调用vDSO的`push_task`接口完成，因此不依赖调度器实例。
-/// 调用时不应持有任务状态锁或阻塞队列锁。
+/// C2-07 审核：可持任务状态锁发布 Ready；不得持阻塞队列锁，避免锁序反转。
 #[cfg(feature = "vdso_only")]
 fn push_ready(task: &'static TaskVirtImpl) -> bool {
     use crate::push_task;
@@ -298,30 +301,20 @@ fn push_ready(task: &'static TaskVirtImpl) -> bool {
 /// 把任务置为`Ready`并放回就绪队列。
 ///
 /// 该任务已经不在阻塞队列中（已被取出），因此只需处理状态与就绪队列。
-/// 与[`prepare_ready`]一样，不会清除当前任务自己的action。
+/// C2-07 审核：本次出队已经取得唤醒权，状态和 action 在锁内一并交接。
 #[cfg(feature = "vdso_only")]
 fn wake_ready(task: &'static TaskVirtImpl) {
-    prepare_ready(task);
+    // C2-07 审核：不能用“是当前任务”绕开状态锁；当前 CPU 可能仍保留旧身份。
+    // 入队到 Blocked 发布连续持锁，因此出队者取得锁时必然看到稳定 Blocked。
+    let guard = TaskStateGuard::new(task);
+    assert_eq!(
+        guard.state(),
+        TaskState::Blocked,
+        "queue wake requires a blocked task"
+    );
+    guard.set_action(SchedAction::JustBlock);
+    guard.set_state(TaskState::Ready);
     push_ready_or_panic(task);
-}
-
-/// 把任务置为`Ready`。
-///
-/// 若任务是当前任务（自我唤醒），则只检查状态：此时任务处于运行态，既不能再次获取
-/// 自己的状态锁，也不能清除自己的action（调度器入口还要读取它）。
-#[cfg(feature = "vdso_only")]
-fn prepare_ready(task: &'static TaskVirtImpl) {
-    if core::ptr::eq(task, get_current_task()) {
-        debug_assert!(
-            matches!(task.state(), TaskState::Running | TaskState::Blocking),
-            "block queue: self wake with unexpected state"
-        );
-        return;
-    }
-    let guard = task.state_lock_acquire();
-    task.set_action(SchedAction::JustBlock);
-    task.set_state(TaskState::Ready);
-    task.state_lock_release(guard);
 }
 
 /// 把任务放回就绪队列，失败时panic。

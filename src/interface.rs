@@ -2,19 +2,38 @@
 #![allow(missing_docs)]
 
 use core::task::Poll;
-use kernel_guard::{BaseGuard, IrqSave};
+// C1 审核：接口层不再引入 kernel_guard 的类型，避免共享 ABI 依赖内核实现。
+// 依据：doc/design/irq-interface.md「接口影响」。
 use vdso_helper::{trait_interface, use_mut_cfg};
 
 use_mut_cfg!();
+
+// C1 审核：新增独立 IRQ vtable，用户/内核各注册自己的实现，不靠 IN_KERNEL 动态选择。
+// 依据：doc/design/irq-interface.md「接口」「vtable 初始化」。
+trait_interface! {
+    /// 当前特权级的中断控制，由 OS 或用户运行时分别初始化 vtable。
+    ///
+    /// 内核实现负责保存、关闭和恢复本核中断；用户实现必须为 no-op。
+    /// 返回的 usize 是不透明状态，只能原样交回同一实现，不能跨特权级使用。
+    pub trait Irq {
+        /// 保存原中断状态并关闭本核中断；用户实现返回固定值，不执行特权指令。
+        fn disable() -> usize;
+        /// 恢复 disable 返回的状态；用户实现不做任何操作。
+        fn restore(state: usize);
+    }
+}
 
 trait_interface! {
     /// 任务的描述，以及执行流切换
     pub trait Task {
         /// 任务状态
+        /// C2-03 审核：调用方必须持有 state_lock；访问器不自行获取锁（OS 契约「状态/action 同步约定」）。
         fn state(&self) -> TaskState;
         /// 设置任务状态，返回任务的旧状态。
+        /// C2-03 审核：同 state，须在完整状态/队列交接的临界区内调用，不能内部重复获取锁。
         fn set_state(&self, state: TaskState) -> TaskState;
         /// 将一个action存储在TCB中，返回旧的action
+        /// C2-03 审核：action 与 state 使用同一把状态锁；依据 B2 T-09/Q-076。
         fn set_action(&self, action: SchedAction) -> SchedAction;
         /// 获取任务状态锁
         ///
@@ -26,10 +45,9 @@ trait_interface! {
         fn state_lock_release(&self, lock: *const ());
         /// 任务优先级
         fn priority(&self) -> isize;
-        /// 判断任务为线程或协程，依据是保存的上下文类型
-        ///
-        /// 根据最新保存的上下文类型不同，线程和协程可以互相转化
-        fn is_coroutine(&self) -> bool;
+        /// C2-01 审核：返回最近保存的上下文形式，区分线程、协程和 trap；依据 Q-064。
+        /// OS 在保存完成、发布可运行状态之前更新该类型；运行期间不由其它执行流修改。
+        fn context_type(&self) -> ContextType;
         /// 判断任务是否为内核态任务
         ///
         /// ## 两种特权级
@@ -54,28 +72,34 @@ trait_interface! {
         ///
         /// 调用此函数时，`self`一定是当前任务。
         fn resched(&self);
-        /// 恢复寄存器上下文（可能为线程上下文或trap上下文）
-        ///
-        /// 不需切换地址空间，不需设置当前栈。
-        fn restore_context(&self);
+        /// C2-01 审核：恢复同特权级线程上下文；不切地址空间或设置当前栈，依据 Q-064。
+        fn restore_thread_context(&self);
+        /// C2-01 审核：通过 sret/iret 恢复 trap 上下文；特权级由保存现场决定，依据 Q-064。
+        /// 调用方已设置地址空间、当前任务和栈；调用前释放所有任务/队列锁。
+        fn restore_trap_context(&self);
         /// 恢复协程上下文，函数返回时自动保存了协程上下文
         fn poll(&self, cx: &mut core::task::Context<'_>) -> Poll<isize>;
         /// 获取线程上下文保存的`Stack`指针
         fn thread_stack(&self) -> *mut ();
         /// 设置协程运行返回值
         fn set_return_value(&self, value: isize);
+        /// C2-02 审核：接收方将唤醒数据写入本域 TCB，不提供跨域 getter；依据 B2 T-03。
+        /// 当前支持 64 位目标，OS 必须保证单次原子 u64 写；不隐含任务唤醒或状态变化。
+        fn set_wake_data(&self, data: u64);
         /// 设置中断状态
         ///
         /// 用于在上下文保存时保存任务的中断状态并存储进任务中，在上下文恢复时恢复对应的中断状态。
         ///
         /// 中断状态可以视为上下文的一部分。
-        fn set_irq_state(&self, state: <IrqSave as BaseGuard>::State);
+        /// C1 审核：使用不透明 usize 替代 IrqSave::State；依据 IRQ 设计「接口影响」。
+        fn set_irq_state(&self, state: usize);
         /// 获取中断状态
         ///
         /// 用于在上下文保存时保存任务的中断状态并存储进任务中，在上下文恢复时恢复对应的中断状态。
         ///
         /// 中断状态可以视为上下文的一部分。
-        fn get_irq_state(&self) -> <IrqSave as BaseGuard>::State;
+        /// C1 审核：与 set_irq_state 一致，不把内核 guard 类型暴露给用户运行时。
+        fn get_irq_state(&self) -> usize;
         /// 释放一个已经退出的任务
         ///
         /// 如果要提供对任务join的支持，则该函数中还需实现通知等待该任务退出的任务的机制。
@@ -129,11 +153,13 @@ trait_interface! {
     pub trait TrapInfo {
         /// 从被trap的任务中获取trap信息
         ///
-        /// 传入的任务一定是被trap的任务，因此具有trap上下文类型的寄存器上下文。
+        /// C2-04 审核：传入保存 trap 上下文的内核任务，K 与普通内核任务同类；依据 B2 R-05。
         fn from_task(task: *const ()) -> *const Self;
         /// 处理trap。参数为被trap的任务。
         /// 当被trap的任务与trap处理无关时（例如外部中断），参数为None。
-        fn handle(&self, task: Option<*const ()>);
+        /// C2-04 审核：0=成功，由 handler 唤醒；1=委派，子服务任务负责；-1=失败。
+        /// 处理不能阻塞 handler；委派所有权与执行路径在 C7 接入，依据 Q-075。
+        fn handle(&self, task: Option<*const ()>) -> isize;
         /// 释放trap信息。
         ///
         /// 在调度模块中，每个由`from_task`创建的`TrapInfo`实例都必须调用一次`dealloc`进行释放。
@@ -221,8 +247,21 @@ trait_interface! {
     }
 }
 
+/// C2-01 审核：保存形式与任务运行状态独立；用于选择恢复接口，依据 Q-064。
 #[repr(u8)]
-#[derive(PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ContextType {
+    /// 同特权级的寄存器和函数栈。
+    Thread = 0,
+    /// Future 状态机，使用 poll 运行。
+    Coroutine = 1,
+    /// 硬件 trap 现场，使用 sret/iret 恢复。
+    Trap = 2,
+}
+
+// C2-01 审核：删除 Blocking，仅保留已定的四态；依据 C0 C2/B2 T-02。
+#[repr(u8)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TaskState {
     /// 就绪状态，可以从就绪队列中取出运行。
     ///
@@ -230,7 +269,7 @@ pub enum TaskState {
     ///
     /// （被抢占）保存上下文 -> 设置状态为`Ready` -> 放回就绪队列 -> 从`CURRENT_TASK`上清除
     ///
-    /// （主动让出）设置状态为`Ready` -> 保存上下文 -> 放回就绪队列 -> 从`CURRENT_TASK`上清除
+    /// C2-06 审核：（主动让出）设置 action -> 保存上下文 -> 锁内设置 Ready 并入队。
     Ready = 0,
     /// 运行状态。
     ///
@@ -242,9 +281,7 @@ pub enum TaskState {
     ///
     /// ### 时序
     ///
-    /// （在任务内设置Blocking状态）设置状态为`Blocking` -> 保存上下文 -> 设置状态为`Blocked` -> 从`CURRENT_TASK`上清除
-    ///
-    /// （协程未设置Blocked状态即返回Pending）保存上下文 -> 设置状态为`Blocked` -> 从`CURRENT_TASK`上清除
+    /// 保存上下文后，在状态锁内处理 action/通知并发布 Blocked；不暴露“未保存完成”的过渡态。
     Blocked = 2,
     /// 退出状态。
     ///
@@ -254,16 +291,6 @@ pub enum TaskState {
     ///
     /// （协程返回Ready）保存上下文（虽然此时的协程的上下文应该为空） -> 设置状态为`Exited` -> 从`CURRENT_TASK`上清除
     Exited = 3,
-    /// 任务已加入阻塞队列，但还未保存上下文的状态。
-    ///
-    /// 增加此状态是为了避免在任务中设置了阻塞状态后，还未保存上下文就被取出执行的同步问题。
-    ///
-    /// 该状态只会由OS设置，在调度器中检测到`Blocking`状态后即会改为`Blocked`。
-    ///
-    /// ### 时序
-    ///
-    /// （在任务内设置Blocking状态）设置状态为`Blocking` -> 保存上下文 -> 设置状态为`Blocked` -> 从`CURRENT_TASK`上清除
-    Blocking = 4,
 }
 
 /// 下一次主动进入调度器时，调度器的行为。

@@ -10,7 +10,9 @@
 
 use core::task::{RawWaker, RawWakerVTable, Waker};
 
-use crate::{push_task, SchedAction, Task, TaskState, TaskVirtImpl};
+// C1 审核：唤醒路径经共享 IRQ 接口保护，不直接引入内核 guard。
+use crate::irq::IrqGuard;
+use crate::{push_task, TaskVirtImpl};
 
 const VTABLE: RawWakerVTable = RawWakerVTable::new(clone, wake, wake, drop);
 
@@ -34,22 +36,13 @@ pub(crate) fn waker_from_task(task: &TaskVirtImpl) -> Waker {
 }
 
 pub(crate) fn wakeup_task(task: &TaskVirtImpl) {
-    let task = unsafe { &*task };
-    let guard = task.state_lock_acquire();
-    match task.state() {
-        TaskState::Blocked => {
-            task.set_state(TaskState::Ready);
-            assert!(push_task(task as *const _ as *const ()));
-        }
-        TaskState::Running => {
-            task.set_action(SchedAction::Yield);
-        }
-        s => {
-            panic!(
-                "wakeup_task: task state is not Blocked or Running, but {:?}",
-                s
-            );
-        }
+    // C1 审核：必须在状态锁之前保护本核；push_task 内部的 guard 不能保护此前的锁。
+    // 依据：doc/analysis/reentrancy/outside-loop-apis.md「就绪队列入队 API」；不改唤醒状态机。
+    let _irq = IrqGuard::new();
+    // C2-08 审核：Blocked 才领取一次入队权；Running 只留下 Yield，Ready/Exited 不重复发布。
+    // 依据：通信一对一流程和 Q-076；状态锁一直持到就绪队列发布完成。
+    let guard = crate::task_state::TaskStateGuard::new(task);
+    if guard.notify() {
+        assert!(push_task(task as *const _ as *const ()));
     }
-    task.state_lock_release(guard);
 }

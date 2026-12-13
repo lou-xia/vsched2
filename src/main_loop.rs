@@ -6,6 +6,9 @@
 
 use core::{sync::atomic::Ordering, task::Poll};
 
+// C1 审核：循环中的开关中断统一经 Irq vtable，移除直接 kernel_guard 依赖。
+// 依据：doc/design/irq-interface.md「规则与不变量」I-01/I-02。
+// C2-03 审核：状态/action 通过 TaskStateGuard 访问；IRQ 保护与状态锁分别负责本核和跨核同步。
 use crate::{
     arch::{assert_disable_irq, wait_irqs},
     block_and_wake::waker::waker_from_task,
@@ -15,16 +18,16 @@ use crate::{
     },
     get_sp,
     interface::{
-        Context, ContextVirtImpl, SMPVirtImpl, Task, TaskState, TaskVirtImpl, TrapInfoVirtImpl,
-        VSpace, VSpaceVirtImpl, SMP,
+        Context, ContextType, ContextVirtImpl, Irq, IrqVirtImpl, SMPVirtImpl, Task, TaskState,
+        TaskVirtImpl, TrapInfoVirtImpl, VSpace, VSpaceVirtImpl, SMP,
     },
     jump_to_trampoline,
     schedule::scheduler::Scheduler,
     set_pre_stack,
     stack::{coroutine_trampoline, tep2_trampoline, thread_trampoline},
+    task_state::TaskStateGuard,
     SchedAction, Stack, StackVirtImpl, TrapInfo, CPU_NUM,
 };
-use kernel_guard::{BaseGuard, IrqSave};
 use vdso_helper::{
     get_vvar_data,
     log::{info, warn},
@@ -52,7 +55,11 @@ use vdso_helper::{
 /// - 3: `utok_schedule`
 #[no_mangle]
 pub extern "C" fn trap_entry(trap_type: usize, privilege: usize) -> usize {
-    assert_disable_irq("trap_entry");
+    // C1 审核：只有明确位于内核的入口才读取 CSR；用户入口不能执行原来的无条件断言。
+    // 依据：doc/design/irq-interface.md「规则与不变量」I-02。
+    if privilege == 0 {
+        assert_disable_irq("trap_entry");
+    }
     match privilege {
         0 => get_vvar_data!(IN_KERNEL)[SMPVirtImpl::cpu_id()].store(true, Ordering::Release),
         1 => get_vvar_data!(IN_KERNEL)[SMPVirtImpl::cpu_id()].store(false, Ordering::Release),
@@ -99,9 +106,11 @@ pub extern "C" fn trap_entry(trap_type: usize, privilege: usize) -> usize {
                 // 因此：
                 // 一方面，如果任务在set_state和push_prev_task之前已经被唤醒了，就可能导致set_state和push_prev_task获取的上下文不正确。
                 // 另一方面，set_state和push_prev_task不会导致任务可能被运行，从而push_trap使用的上下文正确。
-                let prev_state = current_task.set_state(TaskState::Blocked);
+                // C2-10 审核：trap 状态和队列发布持同一状态锁，发布 TrapInfo 前完成保存交接。
+                let state_guard = TaskStateGuard::new(current_task);
+                let prev_state = state_guard.set_state(TaskState::Blocked);
                 assert!(prev_state == TaskState::Running);
-                push_prev_task(TaskState::Blocked, None);
+                push_prev_task_locked(TaskState::Blocked, None, &state_guard);
                 // warn!(
                 //     "trap entry: current task {:#x}, state {:?} -> Blocked",
                 //     current_task as *const _ as usize, prev_state
@@ -110,12 +119,11 @@ pub extern "C" fn trap_entry(trap_type: usize, privilege: usize) -> usize {
                     unsafe { &*get_vvar_data!(KERNEL_SCHEDULER).load(Ordering::Acquire) };
                 // trap处理需要传入任务
                 scheduler
-                    .push_trap(
-                        unsafe { &*TrapInfoVirtImpl::from_task(current_task.to_ptr()) },
-                        Some(current_task),
-                        cpu_id,
-                    )
+                    .push_trap(capture_trap_info(current_task), Some(current_task), cpu_id)
                     .unwrap();
+                // C2-10 审核：先构造并发布 TrapInfo，再解锁；避免另一核提前唤醒后覆盖保存现场。
+                // from_task 读取现场时不再获取本任务状态锁，OS 适配需按 Q-076 一并核对。
+                drop(state_guard);
 
                 1
             } else if privilege == 1 {
@@ -193,39 +201,28 @@ pub extern "C" fn trap_entry(trap_type: usize, privilege: usize) -> usize {
                     unsafe { &*get_vvar_data!(KERNEL_SCHEDULER).load(Ordering::Acquire) };
                 // 外部中断处理不需要传入任务
                 scheduler
-                    .push_trap(
-                        unsafe { &*TrapInfoVirtImpl::from_task(current_task.to_ptr()) },
-                        None,
-                        SMPVirtImpl::cpu_id(),
-                    )
+                    .push_trap(capture_trap_info(current_task), None, SMPVirtImpl::cpu_id())
                     .unwrap();
                 if scheduler_waiting {
                     // 等待上下文只为TrapInfo提供稳定快照，不是被中断的普通
                     // 任务，不能修改为Ready或放入共享就绪队列。
                     return 1;
                 }
-                let prev_state = current_task.set_state(TaskState::Ready);
+                // C2-10 审核：中断分支的状态变更同样不能无锁；依据 Q-076。
+                let state_guard = TaskStateGuard::new(current_task);
+                let prev_state = state_guard.set_state(TaskState::Ready);
                 assert!(prev_state == TaskState::Running);
                 // warn!(
                 //     "trap entry: current task {:#x}, state {:?} -> Ready",
                 //     current_task as *const _ as usize, prev_state
                 // );
-                push_prev_task(TaskState::Ready, None);
+                push_prev_task_locked(TaskState::Ready, None, &state_guard);
+                drop(state_guard);
 
                 1
             } else if privilege == 1 {
-                // let new_stack_base = STACK_HANDLER.lock().alloc_stack().base;
-                // sset_user_pre_stack!(new_stack_base);
-                let current_task = get_current_task();
-                let prev_state = current_task.set_state(TaskState::Ready);
-                assert!(prev_state == TaskState::Running);
-                // warn!(
-                //     "trap entry: current task {:#x}, state {:?} -> Ready",
-                //     current_task as *const _ as usize, prev_state
-                // );
-                todo!("用户态中断处理流程");
-                push_prev_task(TaskState::Ready, None);
-                2
+                // C2-10 审核：未支持的用户态中断不应先改任务状态或持锁 panic；依据 OS trap 契约。
+                unimplemented!("user-level interrupt handling is not supported");
             } else {
                 unreachable!("unknown privilege level: {privilege}")
             }
@@ -234,6 +231,21 @@ pub extern "C" fn trap_entry(trap_type: usize, privilege: usize) -> usize {
         2 => 3,
         _ => unreachable!("unknown trap type: {trap_type}"),
     }
+}
+
+// C2-04 审核：from_task 仅接收本域内核 Trap 现场；用户 trap/K 的正确入口由 C6 提供。
+// 不把旧路径中直接访问用户 TCB 的行为当作目标接口支持，依据 B2 R-05/Q-064。
+fn capture_trap_info(task: &'static TaskVirtImpl) -> &'static TrapInfoVirtImpl {
+    assert!(
+        task.is_kernel(),
+        "user trap capture requires the C6 shadow task path"
+    );
+    assert_eq!(
+        task.context_type(),
+        ContextType::Trap,
+        "trap capture requires a saved trap context"
+    );
+    unsafe { &*TrapInfoVirtImpl::from_task(task.to_ptr()) }
 }
 
 // /// 用户态同步trap入口
@@ -252,8 +264,10 @@ pub extern "C" fn trap_entry(trap_type: usize, privilege: usize) -> usize {
 /// 该函数的返回值即为thread_entry_phase2的返回值
 #[no_mangle]
 pub extern "C" fn thread_entry() -> usize {
-    assert_disable_irq("thread_entry");
-    if CPU_NUM > 1 || !get_current_task().is_coroutine() {
+    // C1 审核：移除共享路径的 sstatus 断言；内核入口关中断仍由 resched 调用约定保证。
+    // 依据：doc/design/irq-interface.md「resched 与 take_current_stack」「I-02」。
+    // C2-01 审核：Thread/Trap 均走保存寄存器与栈的路径，依据 Q-064。
+    if CPU_NUM > 1 || get_current_task().context_type() != ContextType::Coroutine {
         let in_kernel = get_vvar_data!(IN_KERNEL)[SMPVirtImpl::cpu_id()]
             .load(core::sync::atomic::Ordering::Acquire);
         // 切换栈
@@ -278,61 +292,9 @@ pub extern "C" fn thread_entry() -> usize {
 /// 返回值：通过第0和第1位分别存储当前特权级（1为用户态，0为内核态）和栈状态（0为空栈，1为非空栈）
 #[no_mangle]
 pub(crate) extern "C" fn thread_entry_phase2() -> usize {
-    let current_task = get_current_task();
-    // match current_task.match_set_state(
-    //     TaskState::Ready,
-    //     TaskState::Blocked,
-    //     TaskState::Blocked,
-    //     TaskState::Exited,
-    //     TaskState::Blocked,
-    // ) {
-    //     TaskState::Blocking => {
-    //         // warn!(
-    //         //     "thread entry: current task {:#x}, state Blocking -> Blocked",
-    //         //     current_task as *const _ as usize
-    //         // );
-    //         push_prev_task(TaskState::Blocked, None);
-    //     }
-    //     TaskState::Running => {
-    //         // warn!(
-    //         //     "thread entry: current task {:#x}, state Running -> Blocked",
-    //         //     current_task as *const _ as usize
-    //         // );
-    //         push_prev_task(TaskState::Blocked, None);
-    //     }
-    //     TaskState::Blocked => {
-    //         panic!(
-    //             "thread entry: current task {:#x}, state Blocked",
-    //             current_task as *const _ as usize
-    //         );
-    //     }
-    //     state => {
-    //         // Ready、Exited
-
-    //         // warn!(
-    //         //     "thread entry: current task {:#x}, state {:?}",
-    //         //     current_task as *const _ as usize, state
-    //         // );
-    //         push_prev_task(state);
-    //     }
-    // }
-    match current_task.set_action(SchedAction::JustBlock) {
-        SchedAction::JustBlock => unreachable!(),
-        SchedAction::Yield => {
-            current_task.set_state(TaskState::Ready);
-            push_prev_task(TaskState::Ready, None);
-        }
-        SchedAction::Block(id) => {
-            // 标记为Blocked，实际的“检测通知 + 加入阻塞队列”在push_prev_task中完成；
-            // 此时action保持为Block(id)，供阻塞窗口检测使用。
-            current_task.set_state(TaskState::Blocked);
-            push_prev_task(TaskState::Blocked, Some(id));
-        }
-        SchedAction::Exit => {
-            current_task.set_state(TaskState::Exited);
-            push_prev_task(TaskState::Exited, None);
-        }
-    }
+    // C2-06 审核：上下文已保存且已换到安全栈，锁内消费 action 并完成队列交接。
+    // 依据：scheduling-loop/design.md「thread_entry」、OS 契约 Q-076。
+    finish_current_task(None, false);
     let in_kernel = get_vvar_data!(IN_KERNEL)[SMPVirtImpl::cpu_id()]
         .load(core::sync::atomic::Ordering::Acquire);
     let mut res: usize = if CPU_NUM == 1 { 2 } else { 0 };
@@ -488,63 +450,52 @@ pub(crate) fn switch_vspace(vspace_pid: usize) {
 ///
 /// 状态为`TaskState::Blocked`时，本函数在同一临界区内完成“检测阻塞队列的通知”与
 /// “加入阻塞队列”：若取得了通知，则任务实际上不阻塞，改为放回就绪队列。
-fn push_prev_task(state: TaskState, wait_queue_id: Option<u32>) {
+// C2-06 审核：调用方已保存上下文；状态锁覆盖决策直到队列发布，不跨下一任务运行。
+fn finish_current_task(result: Option<isize>, coroutine: bool) {
+    let task = get_current_task();
+    let guard = TaskStateGuard::new(task);
+    let (state, queue) = guard.finish(result, coroutine);
+    if state == TaskState::Exited {
+        // 不能持锁销毁 TCB；Exited 已终止可运行性，存活引用仍由 OS 契约保证。
+        drop(guard);
+        task.dealloc();
+    } else {
+        push_prev_task_locked(state, queue, &guard);
+    }
+}
+
+// C2-06 审核：trap 与主动交接共用队列发布，必须持有当前任务的状态锁，避免重复获取。
+fn push_prev_task_locked(state: TaskState, wait_queue_id: Option<u32>, guard: &TaskStateGuard<'_>) {
     match state {
         TaskState::Ready => {
-            // Push to the task's own scheduler, not blindly to current_scheduler.
-            // Kernel tasks (pid=0) go to KERNEL_SCHEDULER; user tasks go to their
-            // process scheduler so they resume via krun_utask (not run_task).
             let current_task = get_current_task();
+            // C2 中保留旧路由；跨域 Task 访问由 C3/C6/C8 删除，不在此重写进程选择。
             let target = if current_task.is_kernel() {
                 unsafe { &*get_vvar_data!(KERNEL_SCHEDULER).load(Ordering::Acquire) }
             } else {
-                // 这里好像有问题，为什么没找到对应的用户调度器就要放入内核调度器？
-                let pid = current_task.pid();
-                let scheduler_ptr = get_vvar_data!(PROCESS_INFO_TABLE).table[pid]
+                let ptr = get_vvar_data!(PROCESS_INFO_TABLE).table[current_task.pid()]
                     .scheduler
                     .load(Ordering::Acquire);
-                if scheduler_ptr.is_null() {
+                if ptr.is_null() {
                     unsafe { &*get_vvar_data!(KERNEL_SCHEDULER).load(Ordering::Acquire) }
                 } else {
-                    unsafe { &*scheduler_ptr }
+                    unsafe { &*ptr }
                 }
             };
-            match target.push_task(current_task) {
-                Ok(()) => (),
-                Err(task) => {
-                    panic!("Failed to push task back to scheduler: {:?}", task.to_ptr());
-                }
-            };
-        }
-        TaskState::Exited => {
-            let current_task = get_current_task();
-            current_task.dealloc();
+            target
+                .push_task(current_task)
+                .expect("failed to publish ready task");
         }
         TaskState::Blocked => {
             if let Some(id) = wait_queue_id {
-                let current_task = get_current_task();
-                // 持有任务状态锁，使“检测通知 + 入队 + 设置状态”与对本任务的
-                // 状态/action访问（如Waker取消阻塞）互斥。锁顺序为
-                // 任务状态锁 -> 阻塞队列锁（见block_queue模块说明）。
-                let guard = current_task.state_lock_acquire();
-                let blocked = BLOCK_QUEUES.block_or_resume(id, current_task);
-                current_task.state_lock_release(guard);
-                assert_eq!(
-                    current_task.state(),
-                    if blocked {
-                        TaskState::Blocked
-                    } else {
-                        TaskState::Ready
-                    },
-                    "push_prev_task: unexpected task state after blocking"
-                );
+                // C2-07 审核：锁序为状态锁 -> 阻塞队列锁；通知提前到达则在同一锁内改 Ready。
+                let blocked = BLOCK_QUEUES.block_or_resume(id, get_current_task(), guard);
                 if !blocked {
-                    // 取得了通知，任务实际上不需要阻塞，放回就绪队列。
-                    push_prev_task(TaskState::Ready, None);
+                    push_prev_task_locked(TaskState::Ready, None, guard);
                 }
             }
         }
-        _state => {}
+        _ => panic!("invalid queued handoff state: {:?}", state),
     }
 }
 
@@ -682,7 +633,8 @@ fn utask_schedule(next_pid: usize, stack_status: usize) -> usize {
 #[no_mangle]
 pub extern "C" fn run_task(privilege: usize, stack_status: usize) -> usize {
     // warn!("run task: {:#x}", get_current_task() as *const _ as usize);
-    if get_current_task().is_coroutine() {
+    // C2-01 审核：仅 Coroutine 进入 poll；Thread/Trap 在 run_thread 中分别恢复。
+    if get_current_task().context_type() == ContextType::Coroutine {
         // 切换或回收栈
         let new_sp = {
             let mut stack_handler = if privilege != 0 {
@@ -730,7 +682,8 @@ pub extern "C" fn run_task(privilege: usize, stack_status: usize) -> usize {
 /// - `stack_status`: 代表栈的状态，0为空栈，1为非空栈。
 #[no_mangle]
 pub extern "C" fn krun_utask(stack_status: usize) {
-    if get_current_task().is_coroutine() {
+    // C2-10 审核：旧跨域入口暂保留，但类型判断改用 Q-064 的 ContextType。
+    if get_current_task().context_type() == ContextType::Coroutine {
         let user_sp = {
             let stack_handler = unsafe { get_user_data(&STACK_HANDLER, None) };
             let mut stack_handler = stack_handler.lock();
@@ -773,130 +726,62 @@ pub extern "C" fn krun_utask(stack_status: usize) {
 #[no_mangle]
 pub(crate) unsafe extern "C" fn run_coroutine() -> usize {
     let current_task = get_current_task();
-    let prev_state = current_task.set_state(TaskState::Running);
-    assert!(prev_state == TaskState::Ready || prev_state == TaskState::Blocked);
-    // 以下两句仅用于验证Action。若逻辑正确，此处是不需要设置Action的。
-    // 在运行线程的位置不需验证，因为可能有一些情况（如先设置了Action再被中断的恢复时）
-    // Action不为JustBlock，但仍然需要运行线程。
-    let prev_action = current_task.set_action(SchedAction::JustBlock);
-    assert!(prev_action == SchedAction::JustBlock);
-
+    {
+        // C2-09 审核：先在短锁内领取运行权，poll 前释放；依据 run_task 时序与 Q-076。
+        let guard = TaskStateGuard::new(current_task);
+        let previous = guard.set_state(TaskState::Running);
+        assert!(matches!(previous, TaskState::Ready | TaskState::Blocked));
+        assert_eq!(
+            guard.set_action(SchedAction::JustBlock),
+            SchedAction::JustBlock
+        );
+    }
     let waker = waker_from_task(current_task);
     let mut cx = core::task::Context::from_waker(&waker);
-    assert_disable_irq("before run coroutine");
-    let irq_state = current_task.get_irq_state();
-    IrqSave::release(irq_state);
-    let res = current_task.poll(&mut cx);
-    // ************** 协程主动让权的入口 **************
-    // let state = current_task.state();
-    let irq_state = IrqSave::acquire();
-    current_task.set_irq_state(irq_state);
-    match res {
-        Poll::Ready(val) => {
-            current_task.set_return_value(val);
-            current_task.set_state(TaskState::Exited);
-            // warn!(
-            //     "coroutine entry: current task {:#x}, state Poll::Ready -> Exited",
-            //     current_task as *const _ as usize
-            // );
-            push_prev_task(TaskState::Exited, None);
-        }
-        Poll::Pending => {
-            // match current_task.match_set_state(
-            //     TaskState::Ready,
-            //     TaskState::Blocked,
-            //     TaskState::Blocked,
-            //     TaskState::Exited,
-            //     TaskState::Blocked,
-            // ) {
-            //     TaskState::Blocking => {
-            //         // 协程主动让权时，可能设置了任务状态也可能不设置。
-            //         // 若设置了`Blocking`状态，则在此处改为`Blocked`状态。
-            //         // 在不设置任务状态的情况，在此处设置为`Blocked`状态。
-            //         // warn!(
-            //         //     "coroutine entry: current task {:#x}, state Blocking -> Blocked",
-            //         //     current_task as *const _ as usize
-            //         // );
-            //         push_prev_task(TaskState::Blocked, None);
-            //     }
-            //     TaskState::Running => {
-            //         // 协程主动让权时，可能设置了任务状态也可能不设置。
-            //         // 若设置了`Blocking`状态，则在此处改为`Blocked`状态。
-            //         // 在不设置任务状态的情况，在此处设置为`Blocked`状态。
-            //         // warn!(
-            //         //     "coroutine entry: current task {:#x}, state Running -> Blocked",
-            //         //     current_task as *const _ as usize
-            //         // );
-            //         push_prev_task(TaskState::Blocked, None);
-            //     }
-            //     TaskState::Blocked => {
-            //         panic!(
-            //             "coroutine entry: current task {:#x}, state Blocked",
-            //             current_task as *const _ as usize
-            //         );
-            //     }
-            //     state => {
-            //         // Ready、Exited
-
-            //         // warn!(
-            //         //     "coroutine entry: current task {:#x}, state {:?}",
-            //         //     current_task as *const _ as usize, state
-            //         // );
-            //         push_prev_task(state);
-            //     }
-            // }
-            let guard = current_task.state_lock_acquire();
-            match current_task.set_action(SchedAction::JustBlock) {
-                SchedAction::JustBlock => {
-                    current_task.set_state(TaskState::Blocked);
-                    current_task.state_lock_release(guard);
-                    push_prev_task(TaskState::Blocked, None);
-                }
-                SchedAction::Yield => {
-                    current_task.state_lock_release(guard);
-                    current_task.set_state(TaskState::Ready);
-                    push_prev_task(TaskState::Ready, None);
-                }
-                SchedAction::Block(id) => {
-                    // 与线程入口同理：标记为Blocked，实际的入队在push_prev_task中完成；
-                    // 此时action保持为Block(id)，供阻塞窗口检测使用。
-                    current_task.state_lock_release(guard);
-                    current_task.set_state(TaskState::Blocked);
-                    push_prev_task(TaskState::Blocked, Some(id));
-                }
-                SchedAction::Exit => {
-                    current_task.state_lock_release(guard);
-                    current_task.set_state(TaskState::Exited);
-                    push_prev_task(TaskState::Exited, None);
-                }
-            }
-        }
-    }
-    let in_kernel = {
-        // get_current_task().save_thread_context();
-        get_vvar_data!(IN_KERNEL)[SMPVirtImpl::cpu_id()].load(core::sync::atomic::Ordering::Acquire)
-    };
-    if in_kernel {
+    // C1 审核：poll 前经本域 Irq 接口恢复，不在用户态读取特权 CSR。
+    IrqVirtImpl::restore(current_task.get_irq_state());
+    let result = current_task.poll(&mut cx);
+    // C1 审核：上下文已随 poll 返回保存，再 disable 进入交接，不跨切换持有 IRQ guard。
+    current_task.set_irq_state(IrqVirtImpl::disable());
+    // C2-06 审核：从消费 action 到 Blocked/Ready 发布连续持锁，避免提前唤醒被覆盖。
+    finish_current_task(
+        match result {
+            Poll::Ready(value) => Some(value),
+            Poll::Pending => None,
+        },
+        true,
+    );
+    if get_vvar_data!(IN_KERNEL)[SMPVirtImpl::cpu_id()].load(Ordering::Acquire) {
         0
     } else {
         1
     }
 }
 
-/// 运行线程
+/// 运行线程或恢复 trap 现场。
 #[no_mangle]
 pub(crate) unsafe extern "C" fn run_thread() -> ! {
-    let prev_state = get_current_task().set_state(TaskState::Running);
-    assert!(prev_state == TaskState::Ready || prev_state == TaskState::Blocked);
-    assert_disable_irq("before run thread");
-    get_current_task().restore_context();
-    unreachable!();
+    let task = get_current_task();
+    {
+        // C2-09 审核：状态锁只覆盖 Running 发布，不能跨上下文恢复持锁。
+        let guard = TaskStateGuard::new(task);
+        let previous = guard.set_state(TaskState::Running);
+        assert!(matches!(previous, TaskState::Ready | TaskState::Blocked));
+    }
+    // C2-01 审核：不再让 OS 猜测 restore_context 的语义；依据 Q-064/ B2 T-07。
+    match task.context_type() {
+        ContextType::Thread => task.restore_thread_context(),
+        ContextType::Trap => task.restore_trap_context(),
+        ContextType::Coroutine => unreachable!("coroutine must run through poll"),
+    }
+    unreachable!("context restore returned");
 }
 
 /// 从内核态运行用户态的协程
 #[no_mangle]
 pub(crate) unsafe extern "C" fn run_coroutine_into_user(user_sp: usize) -> ! {
-    get_current_task().set_state(TaskState::Running);
+    // C2-10 审核：旧跨域入口暂保留至 C8；状态访问仍按 Q-076 持锁。
+    TaskStateGuard::new(get_current_task()).set_state(TaskState::Running);
     get_vvar_data!(IN_KERNEL)[SMPVirtImpl::cpu_id()].store(false, Ordering::Release);
     ContextVirtImpl::into_user(user_sp);
     unreachable!();
@@ -905,7 +790,8 @@ pub(crate) unsafe extern "C" fn run_coroutine_into_user(user_sp: usize) -> ! {
 /// 从内核态运行用户态的线程
 #[no_mangle]
 unsafe extern "C" fn run_thread_into_user() -> ! {
-    get_current_task().set_state(TaskState::Running);
+    // C2-10 审核：旧跨域入口暂保留至 C8；状态访问仍按 Q-076 持锁。
+    TaskStateGuard::new(get_current_task()).set_state(TaskState::Running);
     get_vvar_data!(IN_KERNEL)[SMPVirtImpl::cpu_id()].store(false, Ordering::Release);
     ContextVirtImpl::into_user_context(get_current_task() as *const TaskVirtImpl as *const ());
     unreachable!();

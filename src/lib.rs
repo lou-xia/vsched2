@@ -14,14 +14,28 @@ pub mod current;
 #[allow(non_camel_case_types)]
 #[allow(missing_docs)]
 pub mod interface;
+// C1 审核：局部 IRQ guard 只供 vDSO 实现和 mock 测试使用，不扩展公开 ABI。
+// 依据：doc/design/irq-interface.md；具体保护范围见 C1 实施记录。
+#[cfg(any(feature = "vdso_only", test))]
+mod irq;
+// C2-03 审核：内部状态锁封装供共享路径与 mock 测试使用，不增加 OS 依赖接口。
 #[cfg(feature = "vdso_only")]
 mod main_loop;
 pub mod schedule;
 mod stack;
+#[cfg(any(feature = "vdso_only", test))]
+mod task_state;
 
 pub use api::*;
 pub use current::VvarData;
 pub use interface::*;
+
+// C2-11 审核：主机测试夹具与验证脚本集中到 scripts/code-check，不进入 vDSO 生成物。
+#[cfg(test)]
+extern crate std;
+#[cfg(test)]
+#[path = "../scripts/code-check/c2-task-tests.rs"]
+mod c2_tests;
 
 // /// 获得ra寄存器的值，测试用
 // #[macro_export]

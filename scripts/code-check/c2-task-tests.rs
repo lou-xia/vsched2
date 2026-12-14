@@ -162,6 +162,8 @@ impl Task for MockTask {
 
 struct MockTrap {
     status: isize,
+    // C2-13 审核：复用接口 mock，检查 is_shadow 穿过 vtable 后未丢失。
+    last_shadow: AtomicBool,
     deallocated: AtomicBool,
 }
 impl TrapInfo for MockTrap {
@@ -172,10 +174,12 @@ impl TrapInfo for MockTrap {
         );
         Box::leak(Box::new(Self {
             status: 0,
+            last_shadow: AtomicBool::new(false),
             deallocated: AtomicBool::new(false),
         }))
     }
-    fn handle(&self, _: Option<*const ()>) -> isize {
+    fn handle(&self, _: Option<*const ()>, is_shadow: bool) -> isize {
+        self.last_shadow.store(is_shadow, Ordering::Release);
         self.status
     }
     fn dealloc(&self) {
@@ -253,15 +257,19 @@ fn c2_interfaces_and_restore_signatures() {
     let info = unsafe {
         TrapInfoVirtImpl::from_ptr(TrapInfoVirtImpl::from_task(task.to_ptr()) as *const ())
     };
-    assert_eq!(info.handle(Some(task.to_ptr())), 0);
+    assert_eq!(info.handle(Some(task.to_ptr()), false), 0);
     info.dealloc();
     for status in [-1, 0, 1] {
         let mock = MockTrap {
             status,
+            last_shadow: AtomicBool::new(false),
             deallocated: AtomicBool::new(false),
         };
         let info = unsafe { TrapInfoVirtImpl::from_ptr(&mock as *const MockTrap as *const ()) };
-        assert_eq!(info.handle(None), status);
+        for is_shadow in [false, true] {
+            assert_eq!(info.handle(None, is_shadow), status);
+            assert_eq!(mock.last_shadow.load(Ordering::Acquire), is_shadow);
+        }
     }
     assert!(!TrapInfoVirtImpl::new_handler(core::ptr::null()).is_null());
 }
@@ -269,34 +277,20 @@ fn c2_interfaces_and_restore_signatures() {
 #[test]
 fn c2_action_handoff_and_lock_release() {
     init();
-    let mock = MockTask::new(ContextType::Coroutine);
+    // C2-12 审核：JustBlock 对线程合法；交接不再需要 coroutine 参数。
+    let mock = MockTask::new(ContextType::Thread);
     let task = mock.task();
-    for (action, result, coroutine, expected) in [
-        (SchedAction::Yield, None, false, (TaskState::Ready, None)),
-        (
-            SchedAction::Block(7),
-            None,
-            false,
-            (TaskState::Blocked, Some(7)),
-        ),
-        (SchedAction::Exit, None, false, (TaskState::Exited, None)),
-        (
-            SchedAction::JustBlock,
-            None,
-            true,
-            (TaskState::Blocked, None),
-        ),
-        (
-            SchedAction::Block(7),
-            Some(42),
-            true,
-            (TaskState::Exited, None),
-        ),
+    for (action, result, expected) in [
+        (SchedAction::Yield, None, (TaskState::Ready, None)),
+        (SchedAction::Block(7), None, (TaskState::Blocked, Some(7))),
+        (SchedAction::Exit, None, (TaskState::Exited, None)),
+        (SchedAction::JustBlock, None, (TaskState::Blocked, None)),
+        (SchedAction::Block(7), Some(42), (TaskState::Exited, None)),
     ] {
         let guard = TaskStateGuard::new(task);
         guard.set_state(TaskState::Running);
         guard.set_action(action);
-        assert_eq!(guard.finish(result, coroutine), expected);
+        assert_eq!(guard.finish(result), expected);
         assert_eq!(guard.state(), expected.0);
         assert_eq!(
             guard.set_action(SchedAction::JustBlock),
@@ -308,10 +302,34 @@ fn c2_action_handoff_and_lock_release() {
     assert_eq!(mock.result.load(Ordering::Relaxed), 42);
     let panic = std::panic::catch_unwind(|| {
         let guard = TaskStateGuard::new(task);
-        guard.finish(None, false);
+        assert_eq!(guard.state(), TaskState::Exited);
+        // 保留原 guard 提前退出的验证，但不再把线程 JustBlock 当作错误。
+        panic!("test guard cleanup during unwind");
     });
     assert!(panic.is_err());
     assert!(!mock.locked.load(Ordering::Relaxed));
+}
+
+#[test]
+fn c2_external_wait_preserves_early_and_late_wakes() {
+    init();
+    // C2-12 审核：复用状态锁 mock，覆盖准备 -> 提前通知 -> 交接和先阻塞再通知。
+    for kind in [ContextType::Thread, ContextType::Coroutine] {
+        let task = MockTask::new(kind).task();
+        TaskStateGuard::new(task).prepare_wait();
+        assert!(!TaskStateGuard::new(task).notify());
+        let guard = TaskStateGuard::new(task);
+        assert_eq!(guard.finish(None), (TaskState::Ready, None));
+        assert!(!guard.notify());
+        guard.set_state(TaskState::Running);
+        guard.set_action(SchedAction::Yield); // 上一周期未停车，留下的通知。
+        guard.prepare_wait(); // 在新 Waker 对外登记前清理旧 action。
+        assert_eq!(guard.finish(None), (TaskState::Blocked, None));
+        drop(guard);
+        assert!(TaskStateGuard::new(task).notify());
+        assert!(!TaskStateGuard::new(task).notify());
+        assert_eq!(TaskStateGuard::new(task).state(), TaskState::Ready);
+    }
 }
 
 #[test]
@@ -320,7 +338,7 @@ fn c2_early_and_duplicate_notification() {
     let task = MockTask::new(ContextType::Coroutine).task();
     let guard = TaskStateGuard::new(task);
     assert!(!guard.notify());
-    assert_eq!(guard.finish(None, true).0, TaskState::Ready);
+    assert_eq!(guard.finish(None).0, TaskState::Ready);
     assert!(!guard.notify()); // 已 Ready，不再入队。
     guard.set_state(TaskState::Blocked);
     assert!(guard.notify());
@@ -328,7 +346,7 @@ fn c2_early_and_duplicate_notification() {
     guard.set_state(TaskState::Running);
     guard.set_action(SchedAction::Exit);
     assert!(!guard.notify());
-    assert_eq!(guard.finish(None, true).0, TaskState::Exited);
+    assert_eq!(guard.finish(None).0, TaskState::Exited);
     assert!(!guard.notify());
 }
 
@@ -349,7 +367,7 @@ fn c2_pending_racing_with_wake_publishes_once() {
             });
             barrier.wait();
             let guard = TaskStateGuard::new(task);
-            if guard.finish(None, true).0 == TaskState::Ready {
+            if guard.finish(None).0 == TaskState::Ready {
                 published.fetch_add(1, Ordering::Relaxed);
             }
         });
@@ -380,7 +398,7 @@ fn c2_block_registration_racing_with_notification() {
             barrier.wait();
             let guard = TaskStateGuard::new(task);
             guard.set_action(SchedAction::Block(id));
-            guard.finish(None, false);
+            guard.finish(None);
             if !queues.block_or_resume(id, task, &guard) {
                 published.fetch_add(1, Ordering::Relaxed);
             }

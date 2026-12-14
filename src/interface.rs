@@ -159,7 +159,9 @@ trait_interface! {
         /// 当被trap的任务与trap处理无关时（例如外部中断），参数为None。
         /// C2-04 审核：0=成功，由 handler 唤醒；1=委派，子服务任务负责；-1=失败。
         /// 处理不能阻塞 handler；委派所有权与执行路径在 C7 接入，依据 Q-075。
-        fn handle(&self, task: Option<*const ()>) -> isize;
+        /// C2-13 审核：is_shadow 区分 K 与普通内核任务；委派方须保留并传给完成接口。
+        /// 依据 OS 契约 Q-075/Q-078；complete_trap 的实际路径在 C7 实施。
+        fn handle(&self, task: Option<*const ()>, is_shadow: bool) -> isize;
         /// 释放trap信息。
         ///
         /// 在调度模块中，每个由`from_task`创建的`TrapInfo`实例都必须调用一次`dealloc`进行释放。
@@ -303,6 +305,7 @@ pub enum SchedAction {
     /// 低32位取值为0。
     ///
     /// JustBlock作为SchedAction的默认值，用于适配协程的poll函数返回Pending时的情况。
+    /// C2-12 审核：也用于线程 park_current；不进 block queue，等待外部 Waker（D-007）。
     JustBlock,
     /// 让出
     ///

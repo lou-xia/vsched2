@@ -14,7 +14,7 @@ applies_to:
 
 ## 范围与审核方式
 
-基线为 `4c17599` 加已审核的 C1 工作树；依据 [C0·C2](c0-slices.md#c2tasktrapinfo-接口基线)、[OS 契约](../../analysis/scheduler-refactor/os-contract.md#状态action-同步约定) 和 [Q-064](../../analysis/scheduler-refactor/q-064-context-restore.md)。
+首轮基线为 `4c17599` 加已审核的 C1 工作树；本次在 `f465ccd` 上补齐学长新增的 C2 要求（设计已同步至 `bd6acc9`）。依据 [C0·C2](c0-slices.md#c2tasktrapinfo-接口基线)、[OS 契约](../../analysis/scheduler-refactor/os-contract.md#状态action-同步约定) 和 [Q-064](../../analysis/scheduler-refactor/q-064-context-restore.md)。
 
 只实施 C2，不启动 C3/C6/C7/C8，不改 OS 仓或既有设计/台账。实现问题统一记入 [实现过程问题记录](实现过程问题记录.md)。代码改动使用 `C2-xx 审核：` 编号，用户审核后再决定正式文档同步与提交。
 
@@ -26,6 +26,8 @@ applies_to:
 | C2-02 | 无唤醒数据接口 | Task::set_wake_data(u64)；接收方写入 | B2 T-03 |
 | C2-03 | state/action 调用方同步不统一 | 访问器不自行加锁；内部短 guard 包住完整状态交接 | Q-076、B2 T-09 |
 | C2-04 | TrapInfo::handle 返回 () | 返回 isize；0/1/-1 契约；new_handler 暂保留 | Q-075、C0 C2/C7 |
+| C2-12 | 线程无法取得 Waker，JustBlock 被视为错误 | 新增 current_task_waker() -> Waker、park_current()；线程/协程共用 JustBlock 状态交接 | [D-007](../../decisions/0007-thread-external-wake.md)、Q-077 |
+| C2-13 | handle(task) -> isize | handle(task, is_shadow: bool) -> isize；旧 handler 传 false，K 路径在 C6/C7 接入 | OS 契约、Q-075/Q-078 |
 
 from_task 的参数契约为“保存 trap 上下文的内核任务”，K 不增加特殊接口。实际 K 保存/入口由 C6 实施。Context::into_user_context 的删除和特权级路径整体重写仍在 C8。
 
@@ -40,6 +42,9 @@ from_task 的参数契约为“保存 trap 上下文的内核任务”，K 不�
 | C2-09 | 恢复入口先短锁领取执行权，解锁后按 ContextType 恢复；旧跨域路径留待 C8 |
 | C2-10 | trap 旧路径补状态锁；handle 返回值适配仅限 C2 基线，不提前解决委派所有权 |
 | C2-11 | scripts/code-check 统一验证入口、C1/C2 测试夹具与生成物检查 |
+| C2-12 | 取得 Waker 时准备新的等待周期；停车不覆盖提前通知，线程 JustBlock 正常阻塞 |
+| C2-13 | TrapInfo::handle 增加 is_shadow 参数并通过现有接口 mock 核对传递 |
+| C2-14 | 复用原测试与编译检查，默认缩减为主机测试和一次 RISC-V 四核编译 |
 
 | 结构 | 本次内容 | 位置与生命周期 |
 |---|---|---|
@@ -47,9 +52,28 @@ from_task 的参数契约为“保存 trap 上下文的内核任务”，K 不�
 | TaskState | 保留原 Ready=0、Running=1、Blocked=2、Exited=3；删除 Blocking=4 | OS 的任务状态；库内访问均通过状态锁 |
 | TaskStateGuard | 任务借用、OS 锁 token、零大小不可跨线程标记 | 短调用的局部栈上；Drop 交回同一任务释放锁，无堆分配 |
 | Task_TABLE | trait_interface 生成的私有函数表，由 18 项增至 20 项 | 本域 vDSO 私有区，替换一项并新增两个净槽位；OS 必须重新生成 wrapper 并注册全部实现 |
-| TrapInfo_TABLE | 仍为 4 项；handle 的返回 ABI 改为 isize | new_handler 暂保留；旧 handle 实现不可继续混用 |
+| TrapInfo_TABLE | 仍为 4 项；handle 改为 (task, is_shadow) -> isize | new_handler 暂保留；旧 handle 实现不可继续混用 |
 
 不修改队列、栈池或 VVAR 布局，也不提供 OS 的 TCB 实现。set_wake_data 的 u64 存储和 context_type 更新由 OS/runtime 提供；poll 返回后应呈现已保存的 Coroutine 上下文，resched/trap 保存后分别呈现 Thread/Trap。
+
+## 学长调整的评审与本次增补
+
+| 调整 | 结论与本次范围 |
+|---|---|
+| 线程采用 Waker + park_current | 合理，复用状态锁和既有唤醒路径，不要求 OS 更换全部等待队列；本次补齐 |
+| 上下文类型表示最近一次保存方式，协程运行时可以保存为 Thread/Trap | 合理；不新增永久“任务类型”字段 |
+| 协程栈经调度模块、当前任务、保存的上下文交接 | 合理；正在执行或被上下文引用的栈不能回收，栈池修改留给 C4 |
+| thread_entry 单核复用保存的线程栈 | 目标合理，但须与栈回收和循环的栈状态位一起落地；本次保留旧换栈条件，C4/C8 配套修改 |
+| complete_trap 区分 K 与普通内核任务 | 合理；本次只补 handle 参数，完成发布接口仍属 C7 |
+
+Waker 等待须遵守同一周期的顺序：
+
+1. 调用 `current_task_waker()`：在状态锁内把 action 准备为 JustBlock，再把 Waker 交给外部。
+2. 外部等待机制同步完成“登记 Waker + 重查等待条件”；条件满足就注销，不必停车。登记后到停车前不能再重置 action。
+3. 释放外部队列锁后调用 `park_current()`。它只保存 IRQ、调用 resched，不改 action；提前通知留下的 Yield 会使任务重新就绪，不会被覆盖。
+4. 返回后重查条件；注销旧 Waker 后才准备下一等待周期。协程可以在第 2 步后返回 Pending，而非调用 park_current。
+
+该接口不是计数信号量：一次通知不等于等待条件已经成立，连续通知可以合并。外部机制负责条件同步、取消和非拥有型 Waker 的注销；任务退出前还须保证没有在途唤醒。Waker 不能直接传到其它地址空间使用，跨域通知仍应使用通信接口。
 
 ## 状态锁与发布点
 
@@ -68,18 +92,17 @@ from_task 的参数契约为“保存 trap 上下文的内核任务”，K 不�
 - from_task 只允许保存了 Trap 上下文的内核任务；旧用户 trap 直访 TCB 的路径不能当作支持，C6 接入 K 前会明确报错。privilege=1 的用户态中断仍未支持，不能先改状态再报错。
 - 旧 handler 暂只支持 handle=0；返回 1、-1 或非法值明确 panic。返回 1 后的请求所有权未定，不通过“忽略返回值”假装支持子服务任务；C7 再接入。
 - OS 的 state/set_state/set_action 必须是不自行加锁的访问器；其自己访问状态/action 时也要遵守同一把锁。只替换库不改 OS 实现，不能运行新接口。
-- 重新生成 .so/wrapper，核对 ContextType 映射、20 项 Task 注册和 handle 返回值；Task 恢复实现继续负责其寄存器/IRQ 恢复约定。IRQ 的最终恢复时刻须与线程返回 yield/block 的路径共同联调，不在 C2 提前开中断。
+- OS 接入前重新生成 .so/wrapper，核对 ContextType 映射、20 项 Task 注册和 handle 的 is_shadow 参数/返回值；Task 恢复实现继续负责其寄存器/IRQ 恢复约定。IRQ 的最终恢复时刻须与线程返回 yield/block/park 的路径共同联调，不在 C2 提前开中断。
 
 ## 验证入口
 
 ```bash
 python3 scripts/code-check/run-checks.py c2
-python3 scripts/code-check/run-checks.py c2 --vdso
 ```
 
-默认输出到 /tmp/vsched2-code-check，离线执行；--vdso 的 PATH 需要 riscv64-linux-musl-ld。C1 生成器与测试已迁入 scripts/code-check；原文档检查命令只保留转发，不修改已有文档引用。
+默认只运行现有主机测试和一次 RISC-V 四核 vdso_only 编译，输出到 /tmp/vsched2-code-check，离线执行。需要时再加 --full（旧构建矩阵与静态审计）或 --vdso（生成验证）；不默认运行。C1 生成器与测试继续复用，不新增测试框架。
 
-## 验证与状态
+## 首轮验证（2026-12-12，增补前）
 
 | 检查 | 实际结果与限制 |
 |---|---|
@@ -92,4 +115,14 @@ python3 scripts/code-check/run-checks.py c2 --vdso
 
 2026-12-12 最终运行 `run-checks.py c2 --vdso` 退出码 0。编译仍有旧实现的 unused/unreachable/FFI 等警告；全仓文档检查仍为原有 35 处断链，本次新增记录无断链，未为此修改其它文档。
 
-库侧 C2 已实施，待用户审核与 OS 适配验证；不更新正式计划/问题台账，不关闭 Q-076，不提交或打 tag。测试没有执行真实寄存器恢复、OS/QEMU、用户 trap 或跨进程通信，不宣称 S0 已通过。
+## 本次验证与状态（2026-12-14）
+
+| 检查 | 结果 |
+|---|---|
+| 复用主机测试 | 9 passed；C1 1 项、C2 8 项。新增一次外部等待测试覆盖线程/协程的提前通知、先阻塞后通知和新周期准备；原接口 mock 增加 is_shadow 的 true/false 传递检查 |
+| RISC-V 四核编译 | CPU_NUM=4、vdso_only、离线编译通过；基本入口 run-checks.py c2 退出码 0 |
+| 改动范围 | 未修改既有 design、正式计划/问题台账、OS 仓、TCB/共享区布局；代码保留 C2-xx 审核注释 |
+
+新增 Waker 导出有 FFI 布局警告：Rust Waker 不是稳定 C ABI 类型，须使用同一工具链和配套生成的 wrapper；记录于 C2-R10。本次不重跑完整矩阵、vDSO 生成或文档全仓检查，不能沿用首轮生成验证来证明新增接口。
+
+库侧 C2 接口补齐，待用户审核与 OS 适配验证；不更新正式计划/问题台账，不关闭 Q-076，不提交或打 tag。测试没有执行真实寄存器恢复、OS/QEMU、用户 trap 或跨进程通信，不宣称 S0 已通过。complete_trap、K、接收队列和单核栈复用仍按后续切片实施。

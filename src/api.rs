@@ -3,7 +3,7 @@
 // C2-05 审核：在 C1 的 IRQ 保护内增加短状态锁；两者不互相替代，依据 Q-076。
 #[cfg(feature = "vdso_only")]
 use crate::{
-    block_and_wake::block_queue,
+    block_and_wake::{block_queue, waker::waker_from_task},
     current::{
         get_current_task, get_user_addr, get_user_data, BLOCK_QUEUES, STACK_HANDLER, USER_SCHEDULER,
     },
@@ -451,6 +451,43 @@ pub extern "C" fn take_current_stack() -> *mut () {
 }
 
 // ----------调度API----------
+
+/// 为当前线程或协程准备一次外部等待，并取得非拥有型 Waker。
+///
+/// 每个等待周期调用一次，再由外部等待机制同步完成“登记 Waker + 重查条件”。
+/// 条件仍不满足时，线程调用 [`park_current`]，协程返回 Pending。
+/// 旧 Waker 须先注销；任务退出前须注销全部 Waker 并等待在途唤醒结束。
+/// Waker 仅用于当前地址空间，不与 block queue 或其它唤醒源混用。
+#[cfg(feature = "vdso_only")]
+#[unsafe(no_mangle)]
+pub extern "C" fn current_task_waker() -> core::task::Waker {
+    // C2-12 审核：先准备 JustBlock 再暴露 Waker；此后的提前 wake 以 Yield 保留。
+    // 依据 D-007、OS 契约 Q-077；沿用 C1 的 IRQ -> 状态锁顺序。
+    let _irq = IrqGuard::new();
+    let current = get_current_task();
+    TaskStateGuard::new(current).prepare_wait();
+    waker_from_task(current)
+}
+
+/// 当前线程停车，等待本周期的 Waker；返回后必须重查等待条件。
+///
+/// 先用 [`current_task_waker`] 准备并登记等待，释放外部队列锁后才能调用本接口。
+/// 不进入 block queue；提前 wake 时会重新就绪而非阻塞，允许虚假唤醒。
+#[cfg(feature = "vdso_only")]
+#[unsafe(no_mangle)]
+pub extern "C" fn park_current() {
+    // C2-12 审核：不能在此写 JustBlock，否则会覆盖登记后、停车前收到的 Yield。
+    // IRQ 状态与 yield_now 相同，显式跨 resched 保存，不持局部 guard 跨任务切换。
+    let state = IrqVirtImpl::disable();
+    let current = get_current_task();
+    assert_eq!(
+        TaskStateGuard::new(current).state(),
+        crate::TaskState::Running
+    );
+    current.set_irq_state(state);
+    current.resched();
+    IrqVirtImpl::restore(current.get_irq_state());
+}
 
 /// 线程让出
 #[cfg(feature = "vdso_only")]

@@ -1,4 +1,5 @@
-//! 协程的 waker 实现，参考了[AsyncOS的实现](https://github.com/AsyncModules/async-os/blob/main/modules/taskctx/src/waker.rs)
+//! 任务的 waker 实现，参考了[AsyncOS的实现](https://github.com/AsyncModules/async-os/blob/main/modules/taskctx/src/waker.rs)
+//! C2-12 审核：D-007 将同一唤醒路径用于线程 park；仍为非拥有型，不增加引用计数。
 //!
 //! 如果阻塞后任务只可能被一个Waker唤醒，则按照任务的生命周期，会先通过Waker唤醒任务，任务才会继续执行到结束，
 //! 因此Waker指向的任务一定是有效的。

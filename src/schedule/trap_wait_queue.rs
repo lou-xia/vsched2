@@ -150,7 +150,8 @@ pub(crate) fn trap_handler(scheduler: &Scheduler) {
             switch_vspace(pid);
             // C2-04 审核：先接入 isize ABI；旧 handler 仅允许同步成功，委派生命周期在 C7 实施。
             // 不忽略返回 1，否则仍会重复唤醒并释放子服务任务使用的 TrapInfo。
-            match trap_info.handle(task.map(|t| t.to_ptr())) {
+            // C2-13 审核：旧路径尚未接入 K，明确传 false；C6/C7 再从 TrapItem 传递。
+            match trap_info.handle(task.map(|t| t.to_ptr()), false) {
                 0 => (),
                 1 => panic!("delegated trap handling requires C7 ownership support"),
                 -1 => panic!("trap handler failed"),

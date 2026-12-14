@@ -294,7 +294,8 @@ pub extern "C" fn thread_entry() -> usize {
 pub(crate) extern "C" fn thread_entry_phase2() -> usize {
     // C2-06 审核：上下文已保存且已换到安全栈，锁内消费 action 并完成队列交接。
     // 依据：scheduling-loop/design.md「thread_entry」、OS 契约 Q-076。
-    finish_current_task(None, false);
+    // C2-12 审核：线程 JustBlock 是合法的外部 Waker 等待，依据 D-007。
+    finish_current_task(None);
     let in_kernel = get_vvar_data!(IN_KERNEL)[SMPVirtImpl::cpu_id()]
         .load(core::sync::atomic::Ordering::Acquire);
     let mut res: usize = if CPU_NUM == 1 { 2 } else { 0 };
@@ -451,10 +452,11 @@ pub(crate) fn switch_vspace(vspace_pid: usize) {
 /// 状态为`TaskState::Blocked`时，本函数在同一临界区内完成“检测阻塞队列的通知”与
 /// “加入阻塞队列”：若取得了通知，则任务实际上不阻塞，改为放回就绪队列。
 // C2-06 审核：调用方已保存上下文；状态锁覆盖决策直到队列发布，不跨下一任务运行。
-fn finish_current_task(result: Option<isize>, coroutine: bool) {
+// C2-12 审核：线程 park 与协程 Pending 复用同一 action 交接，不再传上下文形式。
+fn finish_current_task(result: Option<isize>) {
     let task = get_current_task();
     let guard = TaskStateGuard::new(task);
-    let (state, queue) = guard.finish(result, coroutine);
+    let (state, queue) = guard.finish(result);
     if state == TaskState::Exited {
         // 不能持锁销毁 TCB；Exited 已终止可运行性，存活引用仍由 OS 契约保证。
         drop(guard);
@@ -744,13 +746,11 @@ pub(crate) unsafe extern "C" fn run_coroutine() -> usize {
     // C1 审核：上下文已随 poll 返回保存，再 disable 进入交接，不跨切换持有 IRQ guard。
     current_task.set_irq_state(IrqVirtImpl::disable());
     // C2-06 审核：从消费 action 到 Blocked/Ready 发布连续持锁，避免提前唤醒被覆盖。
-    finish_current_task(
-        match result {
-            Poll::Ready(value) => Some(value),
-            Poll::Pending => None,
-        },
-        true,
-    );
+    // C2-12 审核：线程/协程的 JustBlock 共用语义，Ready 返回值仍优先结束任务。
+    finish_current_task(match result {
+        Poll::Ready(value) => Some(value),
+        Poll::Pending => None,
+    });
     if get_vvar_data!(IN_KERNEL)[SMPVirtImpl::cpu_id()].load(Ordering::Acquire) {
         0
     } else {

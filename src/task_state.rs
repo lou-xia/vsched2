@@ -60,14 +60,18 @@ impl<'a> TaskStateGuard<'a> {
         self.task.set_action(action)
     }
 
+    // C2-12 审核：新等待周期在 Waker 交给外部前准备；park 不再写 action，避免丢提前通知。
+    // 依据 D-007/OS 契约「线程外部等待」；旧 Waker 须先注销，条件由外部同步重查。
+    pub(crate) fn prepare_wait(&self) {
+        assert_eq!(self.state(), TaskState::Running);
+        self.set_action(SchedAction::JustBlock);
+    }
+
     // C2-06 审核：调用前已保存上下文；读取并清空 action 与最终状态决策使用同一锁。
     // 依据 run_task/thread_entry 时序；Blocked 的真正可观察发布点是 guard 解锁。
     // 返回队列号只供本次已保存上下文的交接使用，不持锁跨下一任务执行。
-    pub(crate) fn finish(
-        &self,
-        result: Option<isize>,
-        coroutine: bool,
-    ) -> (TaskState, Option<u32>) {
+    // C2-12 审核：JustBlock 也用于线程 park；统一交接，不再按线程/协程拒绝外部等待。
+    pub(crate) fn finish(&self, result: Option<isize>) -> (TaskState, Option<u32>) {
         let action = self.set_action(SchedAction::JustBlock);
         let (state, queue) = if let Some(value) = result {
             self.task.set_return_value(value);
@@ -77,8 +81,7 @@ impl<'a> TaskStateGuard<'a> {
                 SchedAction::Yield => (TaskState::Ready, None),
                 SchedAction::Block(id) => (TaskState::Blocked, Some(id)),
                 SchedAction::Exit => (TaskState::Exited, None),
-                SchedAction::JustBlock if coroutine => (TaskState::Blocked, None),
-                SchedAction::JustBlock => panic!("thread handoff requires an action"),
+                SchedAction::JustBlock => (TaskState::Blocked, None),
             }
         };
         self.set_state(state);

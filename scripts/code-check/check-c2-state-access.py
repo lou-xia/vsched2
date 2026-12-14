@@ -34,7 +34,8 @@ for signature in [
     "fn restore_thread_context(&self);",
     "fn restore_trap_context(&self);",
     "fn set_wake_data(&self, data: u64);",
-    "fn handle(&self, task: Option<*const ()>) -> isize;",
+    # C2-13 审核：签名审计跟随新增 is_shadow，仍复用原审计脚本。
+    "fn handle(&self, task: Option<*const ()>, is_shadow: bool) -> isize;",
     "fn new_handler(scheduler: *const ()) -> *const ();",
 ]:
     if signature not in interface:

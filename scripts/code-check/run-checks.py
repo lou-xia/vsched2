@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""C2-11 审核：统一 C1/C2 验证入口；默认离线，不修改 OS 仓或正式设计文档。"""
+"""C2-14 审核：复用 C1/C2 验证入口，默认只跑主机测试和一次 RISC-V 编译。"""
 import argparse
 import os
 from pathlib import Path
@@ -18,25 +18,28 @@ def run(args, *, env=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("stage", choices=["c1", "c2"])
+    parser.add_argument("--full", action="store_true", help="also run static audit and extra targets")
     parser.add_argument("--vdso", action="store_true", help="also link vDSO and generate wrapper")
     parser.add_argument("--output-root", type=Path, default=Path("/tmp/vsched2-code-check"))
     args = parser.parse_args()
     output = args.output_root.resolve()
     cargo = ["cargo", "+" + TOOLCHAIN]
-    if args.stage == "c2":
+    # C2-14 审核：旧矩阵和审计保留为可选项，不再增加每次验证的默认负担。
+    if args.stage == "c2" and args.full:
         run([sys.executable, "scripts/code-check/check-c2-state-access.py"])
     test = cargo + ["test", "--offline", "--locked", "--lib", "--target",
                     "x86_64-unknown-linux-gnu", "--target-dir", output / "tests"]
     if args.stage == "c1":
         test.append("irq::tests::")
     run(test)
-    for cpus in [1, 4]:
+    for cpus in ([1, 4] if args.full else [4]):
         env = dict(os.environ, CPU_NUM=str(cpus))
         run(cargo + ["check", "--offline", "--locked", "--lib", "--target",
                      "riscv64gc-unknown-none-elf", "--features", "vdso_only",
                      "--target-dir", output / "riscv-check"], env=env)
-    run(cargo + ["check", "--offline", "--locked", "--lib", "--target",
-                 "x86_64-unknown-none", "--target-dir", output / "interface-check"])
+    if args.full:
+        run(cargo + ["check", "--offline", "--locked", "--lib", "--target",
+                     "x86_64-unknown-none", "--target-dir", output / "interface-check"])
     if args.vdso:
         # 构建器会打印子进程环境；只传必需变量，避免输出调用方的完整环境。
         env = {key: os.environ[key] for key in ["HOME", "PATH"] if key in os.environ}

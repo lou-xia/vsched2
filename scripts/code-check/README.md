@@ -4,7 +4,7 @@
 
 | 文件 | 用途 |
 |---|---|
-| run-checks.py | C1/C2 主机测试、RISC-V 单/四核与 x86 接口编译；--vdso 增加完整生成验证 |
+| run-checks.py | 默认仅 C1/C2 主机测试和 RISC-V 四核编译；--full 增加旧矩阵/审计，--vdso 增加完整生成验证 |
 | c1-irq-tests.rs | C1 IRQ mock；由 src/irq.rs 的 cfg(test) 加载 |
 | c2-task-tests.rs | C2 接口/状态锁/通知竞态测试；由 src/lib.rs 的 cfg(test) 加载 |
 | check-c2-state-access.py | C2 原始状态访问与旧接口回归审计；不是 Rust 语义证明 |
@@ -16,8 +16,10 @@
 
 ```bash
 python3 scripts/code-check/run-checks.py c2
-python3 scripts/code-check/run-checks.py c2 --vdso
-python3 scripts/code-check/check-doc-links.py
 ```
 
-默认输出到 /tmp/vsched2-code-check；需要已安装工具链和缓存依赖。--vdso 的 PATH 需包含 riscv64-linux-musl-ld；受沙箱限制时需获得批准后运行。测试只证明列出的库内行为，不代替 OS/QEMU、真实上下文恢复和用户/内核双映射验证。c1 子命令在当前代码上筛选 IRQ 测试，不回退到历史 C1 代码。
+默认复用原有测试和编译目录，不新增验证框架。主机测试覆盖状态交接、提前/重复唤醒与接口参数；RISC-V 编译检查共享代码及新增导出函数能否编译。不默认运行 vDSO 链接、QEMU 或全仓文档扫描。
+
+需要扩大检查范围时再加 `--full`（静态审计、单核 RISC-V、x86 接口）或 `--vdso`（链接和生成 wrapper）；两者可组合。
+
+默认输出到 /tmp/vsched2-code-check；需要已安装工具链和缓存依赖。--vdso 的 PATH 需包含 riscv64-linux-musl-ld；受沙箱限制时需获得批准后运行。测试只证明列出的库内行为，不代替 OS/QEMU、真实上下文恢复和用户/内核双映射验证。c1 子命令在当前代码上筛选 IRQ 测试，不回退到历史 C1 代码。文档检查脚本仍可单独运行。

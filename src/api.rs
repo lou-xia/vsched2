@@ -4,7 +4,10 @@
 #[cfg(feature = "vdso_only")]
 use crate::{
     block_and_wake::{block_queue, waker::waker_from_task},
-    current::{get_current_task, get_user_data, BLOCK_QUEUES, STACK_HANDLER, USER_SCHEDULER},
+    current::{
+        get_current_task, get_user_data, BLOCK_QUEUES, KERNEL_SCHEDULER, KERNEL_STACKS,
+        STACK_HANDLER, USER_SCHEDULER,
+    },
     irq::IrqGuard,
     schedule::scheduler::Scheduler,
     set_pre_stack,
@@ -60,7 +63,8 @@ pub extern "C" fn kernel_init_main(init_stack: *mut (), init_task_ptr: *const ()
     // 调度器初始化，虽然名称是USER_SCHEDULER，但它是内核调度器的实例，且在内核空间中存储和使用。
     // C3-04 审核：无 sources 自引用，不再构造 Pin；init 不创建 trap handler（Q-071/Q-073）。
     Scheduler::init(&USER_SCHEDULER, 0);
-    get_vvar_data!(KERNEL_SCHEDULER).store(
+    // C4-02 审核：Q-019；只向内核映射私有指针发布，不再通过 VVAR 暴露内核实例。
+    KERNEL_SCHEDULER.store(
         USER_SCHEDULER.get().unwrap() as *const Scheduler as *mut Scheduler,
         Ordering::Release,
     );
@@ -73,15 +77,16 @@ pub extern "C" fn kernel_init_main(init_stack: *mut (), init_task_ptr: *const ()
 
     // PROCESS_INFO_TABLE无需初始化，因为其默认值已经包含了一个有效的内核进程。
 
-    // 内核态不需要初始化STACK_HANDLER，但需初始化KERNEL_STACKS中的current_stack和trap_stacks
+    // C4-03 审核：主核只初始化本 CPU 内核栈池；不写其它核，首次使用前即完成。
     warn!("kernel_init_main: init stack {:#x}", init_stack as usize);
-    let mut stacks = get_vvar_data!(KERNEL_STACKS).lock();
-    stacks.current_stack[cpu_id] = Some(unsafe { StackVirtImpl::from_mut(init_stack) });
+    KERNEL_STACKS[cpu_id].init_once(SpinMutex::new(StackHandler::new()));
+    let mut stacks = KERNEL_STACKS[cpu_id].lock();
+    stacks.current_stack = Some(unsafe { StackVirtImpl::from_mut(init_stack) });
     // info!(
     //     "set current_stack in kernel_init_main: {:#x}",
     //     init_stack as usize
     // );
-    let base = stacks.alloc_trap_stack(cpu_id);
+    let base = stacks.alloc_trap_stack();
     set_pre_stack!(base);
     drop(stacks);
 
@@ -124,18 +129,19 @@ pub extern "C" fn kernel_init_secondary(init_stack: *mut (), init_task_ptr: *con
 
     // PROCESS_INFO_TABLE无需初始化，因为其默认值已经包含了一个有效的内核进程。
 
-    // 内核态不需要初始化STACK_HANDLER，但需初始化KERNEL_STACKS中的current_stack
+    // C4-03 审核：次核同样只初始化自己的槽；调度器由主核初始化，池/锁不再全局共享。
     warn!(
         "kernel_init_secondary: init stack {:#x}",
         init_stack as usize
     );
-    let mut stacks = get_vvar_data!(KERNEL_STACKS).lock();
-    stacks.current_stack[cpu_id] = Some(unsafe { StackVirtImpl::from_mut(init_stack) });
+    KERNEL_STACKS[cpu_id].init_once(SpinMutex::new(StackHandler::new()));
+    let mut stacks = KERNEL_STACKS[cpu_id].lock();
+    stacks.current_stack = Some(unsafe { StackVirtImpl::from_mut(init_stack) });
     // info!(
     //     "set current_stack in kernel_init_secondary: {:#x}",
     //     init_stack as usize
     // );
-    let base = stacks.alloc_trap_stack(cpu_id);
+    let base = stacks.alloc_trap_stack();
     set_pre_stack!(base);
 
     info!("kernel_init_secondary complete!");
@@ -177,7 +183,11 @@ pub extern "C" fn process_init(vspace: *mut ()) -> usize {
             Ordering::Release,
         );
     let stack_handler = unsafe { get_user_data(&STACK_HANDLER, Some(vspace)) };
-    stack_handler.init_once(SpinMutex::new(StackHandler::default()));
+    // C4-03 审核：进程首次运行前初始化全部用户 CPU 槽；内核侧仍通过合法用户数据映射访问。
+    // 初始化合并/重复调用策略保持 Q-047/C10 的原边界。
+    for slot in stack_handler {
+        slot.init_once(SpinMutex::new(StackHandler::new()));
+    }
     pid
 }
 
@@ -431,13 +441,12 @@ pub extern "C" fn take_current_stack() -> *mut () {
     let cpu_id = SMPVirtImpl::cpu_id();
     // 此处使用任务特权级而非当前特权级，这样才能获取与任务对应的栈。
     if get_current_task().is_kernel() {
-        let res = get_vvar_data!(KERNEL_STACKS)
-            .lock()
-            .take_current_stack(cpu_id)
-            .to_mut();
+        // C4-04 审核：先选本 CPU 的池再加锁，公开 ABI 与 C1 的关中断前提不变。
+        let res = KERNEL_STACKS[cpu_id].lock().take_current_stack().to_mut();
         res
     } else {
-        STACK_HANDLER.lock().take_current_stack(cpu_id).to_mut()
+        // C4-04 审核：用户路径只操作本核用户池，不触及内核静态副本。
+        STACK_HANDLER[cpu_id].lock().take_current_stack().to_mut()
     }
 }
 

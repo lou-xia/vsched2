@@ -13,8 +13,8 @@ use crate::{
     arch::{assert_disable_irq, wait_irqs},
     block_and_wake::waker::waker_from_task,
     current::{
-        self, get_current_task, get_user_data, set_current_task, BLOCK_QUEUES, STACK_HANDLER,
-        TRAP_WAIT_QUEUES, USER_SCHEDULER,
+        self, get_current_task, get_kernel_scheduler, get_user_data, set_current_task,
+        BLOCK_QUEUES, KERNEL_STACKS, STACK_HANDLER, TRAP_WAIT_QUEUES, USER_SCHEDULER,
     },
     get_sp,
     interface::{
@@ -76,9 +76,10 @@ pub extern "C" fn trap_entry(trap_type: usize, privilege: usize) -> usize {
                 // 检查当前核心是否正在休眠，若是则panic，因为同步trap处理流程（异常、系统调用）不应在休眠状态下运行。
                 let scheduler_waiting = get_vvar_data!(IS_SLEEPING)[cpu_id].load(Ordering::Acquire);
                 assert!(!scheduler_waiting, "trap entry: cpu {cpu_id} is sleeping");
-                let mut stacks = get_vvar_data!(KERNEL_STACKS).lock();
+                // C4-05 审核：迁移旧同步 trap 的栈调用点；普通 trap 仍由 C3 入口断言禁用。
+                let mut stacks = KERNEL_STACKS[cpu_id].lock();
                 // info!("[trap_entry:sync] old_sscratch={:#x}", old_sscratch);
-                let new_stack = stacks.alloc_stack(cpu_id);
+                let new_stack = stacks.alloc_stack();
                 // warn!(
                 //     "alloc trap stack: {:#x}(base {:#x})",
                 //     new_stack as *mut _ as usize,
@@ -95,8 +96,8 @@ pub extern "C" fn trap_entry(trap_type: usize, privilege: usize) -> usize {
                 //         // info!("[trap_entry:sync] set_current_stack ok");
                 //     }
                 // }
-                let current_stack = stacks.set_trap_stack(new_stack, cpu_id).unwrap();
-                let old = stacks.set_current_stack(current_stack, cpu_id);
+                let current_stack = stacks.set_trap_stack(new_stack).unwrap();
+                let old = stacks.set_current_stack(current_stack);
                 assert!(old.is_none());
                 drop(stacks);
                 let current_task = get_current_task();
@@ -145,7 +146,8 @@ pub extern "C" fn trap_entry(trap_type: usize, privilege: usize) -> usize {
                 // 检查后立即清除，表示本核心已离开休眠状态。
                 let scheduler_waiting =
                     get_vvar_data!(IS_SLEEPING)[cpu_id].swap(false, Ordering::AcqRel);
-                let mut stacks = get_vvar_data!(KERNEL_STACKS).lock();
+                // C4-05 审核：旧中断/等待分支同样只锁本核内核池；K 接入由 C6 完成。
+                let mut stacks = KERNEL_STACKS[cpu_id].lock();
                 let current_stack = if scheduler_waiting {
                     // 没有普通任务运行时，WFI指令使用的栈上没有需要恢复的任务。
                     // trap入口当前运行在原trap_stack上，因此将已放弃的WFI指令使用的栈设置为
@@ -160,19 +162,19 @@ pub extern "C" fn trap_entry(trap_type: usize, privilege: usize) -> usize {
                     // );
                     set_pre_stack!(next_trap_stack.base());
                     let current_stack = stacks
-                        .set_trap_stack(next_trap_stack, cpu_id)
+                        .set_trap_stack(next_trap_stack)
                         .expect("scheduler wait context has no trap stack");
                     current_stack
                 } else {
                     // info!("[trap_entry:irq] old_sscratch={:#x}", old_sscratch);
-                    let new_stack = stacks.alloc_stack(cpu_id);
+                    let new_stack = stacks.alloc_stack();
                     // warn!(
                     //     "alloc trap stack: {:#x}(base {:#x})",
                     //     new_stack as *mut _ as usize,
                     //     new_stack.base() as usize
                     // );
                     set_pre_stack!(new_stack.base());
-                    let current_stack = stacks.set_trap_stack(new_stack, cpu_id).unwrap();
+                    let current_stack = stacks.set_trap_stack(new_stack).unwrap();
                     current_stack
                 };
                 // Recycle the old pre-save stack: set it as current_stack so
@@ -194,7 +196,7 @@ pub extern "C" fn trap_entry(trap_type: usize, privilege: usize) -> usize {
                 // 因此：
                 // 一方面，如果任务在push_trap之前已经再次运行了，就可能导致push_trap获取的上下文不正确。
                 // 另一方面，push_trap不会导致任务可能被运行，从而set_state和push_prev_task使用的上下文正确。
-                let old = stacks.set_current_stack(current_stack, cpu_id);
+                let old = stacks.set_current_stack(current_stack);
                 assert!(old.is_none());
                 drop(stacks);
 
@@ -271,10 +273,12 @@ pub extern "C" fn thread_entry() -> usize {
             .load(core::sync::atomic::Ordering::Acquire);
         // 切换栈
         let new_sp = {
+            // C4-05 审核：thread_entry 的换栈条件暂不改；只迁移本核池/锁（Q-016/C8）。
+            let cpu_id = SMPVirtImpl::cpu_id();
             let mut stack_handler = if !in_kernel {
-                STACK_HANDLER.lock()
+                STACK_HANDLER[cpu_id].lock()
             } else {
-                get_vvar_data!(KERNEL_STACKS).lock()
+                KERNEL_STACKS[cpu_id].lock()
             };
             stack_handler.get_empty_stack(1)
         };
@@ -328,7 +332,8 @@ pub(crate) extern "C" fn thread_entry_phase2() -> usize {
 /// - 1: 需要进入`krun_utask`
 #[no_mangle]
 pub extern "C" fn kschedule() -> usize {
-    let scheduler = unsafe { &*get_vvar_data!(KERNEL_SCHEDULER).load(Ordering::Acquire) };
+    // C4-02 审核：Q-019，内核调度器改从内核映射私有数据访问；选择逻辑仍待 C8。
+    let scheduler = get_kernel_scheduler();
     let current_pid = scheduler.global_index();
     assert!(current_pid == 0);
     loop {
@@ -383,7 +388,8 @@ pub extern "C" fn utok_schedule() -> usize {
             break res;
         }
 
-        let scheduler = unsafe { &*get_vvar_data!(KERNEL_SCHEDULER).load(Ordering::Acquire) };
+        // C4-02 审核：旧 utok 路径保留到 C8，但不再读取已删除的 VVAR 槽。
+        let scheduler = get_kernel_scheduler();
         wait_for_runnable_task(scheduler);
         // info!("after get scheduler");
         next_pid = process_schedule(scheduler);
@@ -472,13 +478,15 @@ fn push_prev_task_locked(state: TaskState, wait_queue_id: Option<u32>, guard: &T
             let current_task = get_current_task();
             // C2 中保留旧路由；跨域 Task 访问由 C3/C6/C8 删除，不在此重写进程选择。
             let target = if current_task.is_kernel() {
-                unsafe { &*get_vvar_data!(KERNEL_SCHEDULER).load(Ordering::Acquire) }
+                // C4-02 审核：沿用旧本域路由，内核目标使用私有指针；C8 再统一路由。
+                get_kernel_scheduler()
             } else {
                 let ptr = get_vvar_data!(PROCESS_INFO_TABLE).table[current_task.pid()]
                     .scheduler
                     .load(Ordering::Acquire);
                 if ptr.is_null() {
-                    unsafe { &*get_vvar_data!(KERNEL_SCHEDULER).load(Ordering::Acquire) }
+                    // C4-02 审核：降级目标也不得从用户副本取得空内核指针，助手会明确拒绝。
+                    get_kernel_scheduler()
                 } else {
                     unsafe { &*ptr }
                 }
@@ -528,7 +536,8 @@ fn process_schedule(current_scheduler: &Scheduler) -> usize {
 fn ktask_schedule(next_pid: usize) -> usize {
     if next_pid == 0 {
         // 从当前调度器获取下一任务并运行
-        let kscheduler = unsafe { &*get_vvar_data!(KERNEL_SCHEDULER).load(Ordering::Acquire) };
+        // C4-02 审核：内核任务的 Scheduler 仍是同一实例，只改变指针存放位置。
+        let kscheduler = get_kernel_scheduler();
         // info!("before pop task");
         if let (Some(next_task), new_prio) = kscheduler.pop_task() {
             // get_vvar_data!(PROCESS_INFO_TABLE).table[0]
@@ -592,7 +601,8 @@ fn utask_schedule(next_pid: usize, stack_status: usize) -> usize {
         get_vvar_data!(CURRENT_VSPACE)[SMPVirtImpl::cpu_id()].store(next_pid, Ordering::Release);
         // todo: 检查栈切换是否会影响函数返回
         {
-            let mut stack_handler = STACK_HANDLER.lock();
+            // C4-05 审核：用户主动陷内核前的栈操作也必须使用本 CPU 槽；回收时序留 C8。
+            let mut stack_handler = STACK_HANDLER[SMPVirtImpl::cpu_id()].lock();
             stack_handler.get_thread_stack(None, stack_status);
         };
         ContextVirtImpl::into_kernel();
@@ -638,10 +648,12 @@ pub extern "C" fn run_task(privilege: usize, stack_status: usize) -> usize {
     if get_current_task().context_type() == ContextType::Coroutine {
         // 切换或回收栈
         let new_sp = {
+            // C4-05 审核：Coroutine 分支按执行域选择本核池；不改变实际跳板换栈流程。
+            let cpu_id = SMPVirtImpl::cpu_id();
             let mut stack_handler = if privilege != 0 {
-                STACK_HANDLER.lock()
+                STACK_HANDLER[cpu_id].lock()
             } else {
-                get_vvar_data!(KERNEL_STACKS).lock()
+                KERNEL_STACKS[cpu_id].lock()
             };
             // warn!("run_coroutine: coroutine use stack:");
             stack_handler.get_empty_stack(stack_status)
@@ -653,10 +665,12 @@ pub extern "C" fn run_task(privilege: usize, stack_status: usize) -> usize {
     } else {
         let thread_stack = get_current_task().thread_stack();
         {
+            // C4-05 审核：Thread/Trap 分支使用同样的本核池选择；C8 核对回收/离栈时序。
+            let cpu_id = SMPVirtImpl::cpu_id();
             let mut stack_handler = if privilege != 0 {
-                STACK_HANDLER.lock()
+                STACK_HANDLER[cpu_id].lock()
             } else {
-                get_vvar_data!(KERNEL_STACKS).lock()
+                KERNEL_STACKS[cpu_id].lock()
             };
             let thread_stack = unsafe { StackVirtImpl::from_mut(thread_stack) };
             // warn!("run_thread: thread use stack:");
@@ -683,15 +697,18 @@ pub extern "C" fn run_task(privilege: usize, stack_status: usize) -> usize {
 /// - `stack_status`: 代表栈的状态，0为空栈，1为非空栈。
 #[no_mangle]
 pub extern "C" fn krun_utask(stack_status: usize) {
+    // C4-05 审核：仍由调度模块访问用户 StackHandler；先定位用户数据，再锁本 CPU 槽。
+    // into_user(ustack) 签名及旧跨域路径不在本片重写，依据 Q-035/B2 S-03。
+    let cpu_id = SMPVirtImpl::cpu_id();
     // C2-10 审核：旧跨域入口暂保留，但类型判断改用 Q-064 的 ContextType。
     if get_current_task().context_type() == ContextType::Coroutine {
         let user_sp = {
             let stack_handler = unsafe { get_user_data(&STACK_HANDLER, None) };
-            let mut stack_handler = stack_handler.lock();
+            let mut stack_handler = stack_handler[cpu_id].lock();
             stack_handler.get_empty_stack(stack_status)
         };
         {
-            get_vvar_data!(KERNEL_STACKS)
+            KERNEL_STACKS[cpu_id]
                 .lock()
                 .get_thread_stack(None, stack_status);
         }
@@ -702,7 +719,7 @@ pub extern "C" fn krun_utask(stack_status: usize) {
         }
     } else {
         {
-            get_vvar_data!(KERNEL_STACKS)
+            KERNEL_STACKS[cpu_id]
                 .lock()
                 .get_thread_stack(None, stack_status);
         }

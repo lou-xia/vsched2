@@ -45,10 +45,6 @@ vvar_data! {
     /// 唤醒核心的IPI逻辑根据该变量判断哪些核心在睡眠（尚未实现）；
     /// `trap_entry`也通过检查该变量判断中断上下文是否在调度器中，并在检查后将其清除。
     IS_SLEEPING: [AtomicBool; CPU_NUM],
-    /// 内核调度器的全局实例，实现为非perCPU的共享数据。
-    ///
-    /// 指针指向存放在内核空间的调度器实例，用于防止在用户态访问内核态调度器。
-    KERNEL_SCHEDULER: AtomicPtr<Scheduler>,
     /// 当前位于用户态或内核态，实现为perCPU的共享数据。
     ///
     /// ## 设置`IN_KERNEL`的时机
@@ -89,10 +85,22 @@ vvar_data! {
     ///
     /// 存储了进程的最高优先级（全局共享）和地址空间（仅内核态访问），且承担了分配进程号的功能。
     PROCESS_INFO_TABLE: ProcessInfoTable,
-    /// 内核栈池，实现为非perCPU的共享数据。
-    ///
-    /// 所有CPU共享一个内核栈池，每个CPU使用单独的current_stack变量。
-    KERNEL_STACKS: SpinMutex<StackHandler>,
+}
+
+// C4-02 审核：Q-019/B2 S-04～S-05 要求删除 VVAR 槽，改用内核映射私有数据。
+// 用户映射可能有同名静态副本，但不发布内核指针，也不初始化内核栈池。
+pub(crate) static KERNEL_SCHEDULER: AtomicPtr<Scheduler> = AtomicPtr::new(core::ptr::null_mut());
+pub(crate) static KERNEL_STACKS: [LazyInit<SpinMutex<StackHandler>>; CPU_NUM] =
+    [const { LazyInit::new() }; CPU_NUM];
+
+// C4-02 审核：旧路由在 C8 前仍有降级分支；空指针应明确拒绝，不能构造无效引用。
+pub(crate) fn get_kernel_scheduler() -> &'static Scheduler {
+    let ptr = KERNEL_SCHEDULER.load(Ordering::Acquire);
+    assert!(
+        !ptr.is_null(),
+        "kernel scheduler is not initialized in this mapping"
+    );
+    unsafe { &*ptr }
 }
 
 pub(crate) fn get_current_task() -> &'static TaskVirtImpl {
@@ -129,8 +137,10 @@ pub(crate) static TRAP_WAIT_QUEUES: [TrapWaitQueue; CPU_NUM] =
 /// 且每个用户进程各有一份，因此阻塞队列是进程（地址空间）、特权级私有的。
 pub(crate) static BLOCK_QUEUES: BlockQueues = BlockQueues::new();
 
-/// 当前进程的栈池，实现为非perCPU的私有数据。
-pub(crate) static STACK_HANDLER: LazyInit<SpinMutex<StackHandler>> = LazyInit::new();
+/// 当前进程的栈池；每 CPU 独立的数据和锁，不进入 VVAR。
+// C4-01 审核：trap I-11；选定 CPU 槽后才加锁，避免其它 CPU 被同一把锁阻塞。
+pub(crate) static STACK_HANDLER: [LazyInit<SpinMutex<StackHandler>>; CPU_NUM] =
+    [const { LazyInit::new() }; CPU_NUM];
 
 /// 从内核中访问用户空间的用户态vDSO私有数据
 ///

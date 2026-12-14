@@ -10,7 +10,9 @@ use vdso_helper::{get_vvar_data, log::warn, vvar_data};
 use crate::block_and_wake::block_queue::BlockQueues;
 use crate::{
     interface::{SMPVirtImpl, TaskVirtImpl, UserData, UserDataVirtImpl, CPU_NUM, SMP},
-    schedule::{process_info::ProcessInfoTable, scheduler::Scheduler},
+    schedule::{
+        process_info::ProcessInfoTable, scheduler::Scheduler, trap_wait_queue::TrapWaitQueue,
+    },
     stack::StackHandler,
 };
 
@@ -113,6 +115,11 @@ pub(crate) fn set_current_task(task: &'static TaskVirtImpl) {
 /// 使用映射到内核态的vDSO时，该变量为内核态调度器。
 pub(crate) static USER_SCHEDULER: LazyInit<Scheduler> = LazyInit::new();
 
+// C3-03 审核：不进 VVAR，也不挂到用户 Scheduler；每 CPU 独立队列及锁，生命周期到 CPU 停止。
+// 依据 trap 设计 Q-071；只有内核映射的 trap 路径访问，handler 由 C7 登记。
+pub(crate) static TRAP_WAIT_QUEUES: [TrapWaitQueue; CPU_NUM] =
+    [const { TrapWaitQueue::new() }; CPU_NUM];
+
 /// 当前进程的阻塞队列组（以及阻塞队列号的分配器），实现为非perCPU的私有数据。
 ///
 /// 阻塞队列不需要初始化：其字段为原子变量和自旋锁，全零即为“没有任务阻塞、
@@ -154,6 +161,10 @@ pub(crate) unsafe fn get_user_data<T>(data: &T, vspace: Option<*mut ()>) -> &T {
 
     unsafe { &*(user_ptr as *const T) }
 }
+
+// C3-04 审核：事件源地址表已删除，get_user_addr 应该没有用了，暂时保留。
+// TODO：后续检查确实不需要后再删除
+// OS 的 UserData trait 签名不在本片删改；get_user_data 仍用于进程初始化和用户栈访问。
 
 /// 获取内核地址在目标用户地址空间中的对应地址。
 ///

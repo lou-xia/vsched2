@@ -12,6 +12,8 @@ applies_to:
 
 # C2：任务接口与状态锁实施记录
 
+> 本文记录 C2 阶段的改动和验证。C3 已删除旧 sources 与旧 handler 处理逻辑，下面的“中间态”描述保留为 C2 时点记录；当前状态、复核结论和所有阶段的问题统一见 [实现过程问题记录](实现过程问题记录.md)。
+
 ## 范围与审核方式
 
 首轮基线为 `4c17599` 加已审核的 C1 工作树；本次在 `f465ccd` 上补齐学长新增的 C2 要求（设计已同步至 `bd6acc9`）。依据 [C0·C2](c0-slices.md#c2tasktrapinfo-接口基线)、[OS 契约](../../analysis/scheduler-refactor/os-contract.md#状态action-同步约定) 和 [Q-064](../../analysis/scheduler-refactor/q-064-context-restore.md)。

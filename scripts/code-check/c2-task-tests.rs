@@ -20,11 +20,17 @@ std::thread_local! {
 }
 static INIT: Once = Once::new();
 
+// C3-06 审核：新队列测试复用本文件的 mock，脚本仍统一从一次 cargo test 执行。
+#[path = "c3-queue-tests.rs"]
+mod c3_tests;
+
 struct MockTask {
     locked: AtomicBool,
     state: AtomicU8,
     action: AtomicU64,
     kind: ContextType,
+    // C3-06 审核：复用 C2 TCB mock，只增加只读优先级以覆盖新就绪队列。
+    priority: isize,
     pid: AtomicUsize,
     irq: AtomicUsize,
     data: AtomicU64,
@@ -34,12 +40,17 @@ struct MockTask {
 
 impl MockTask {
     fn new(kind: ContextType) -> &'static Self {
+        Self::with_priority(kind, HIGHEST_PRIORITY)
+    }
+
+    fn with_priority(kind: ContextType, priority: isize) -> &'static Self {
         // 测试进程内保持所有裸任务引用有效；生产环境生命周期仍由 OS 保证。
         Box::leak(Box::new(Self {
             locked: AtomicBool::new(false),
             state: AtomicU8::new(TaskState::Running as u8),
             action: AtomicU64::new(SchedAction::JustBlock.into()),
             kind,
+            priority,
             pid: AtomicUsize::new(0),
             irq: AtomicUsize::new(0),
             data: AtomicU64::new(0),
@@ -109,7 +120,7 @@ impl Task for MockTask {
         assert!(self.locked.swap(false, Ordering::Release));
     }
     fn priority(&self) -> isize {
-        HIGHEST_PRIORITY
+        self.priority
     }
     fn context_type(&self) -> ContextType {
         self.kind

@@ -4,9 +4,7 @@
 #[cfg(feature = "vdso_only")]
 use crate::{
     block_and_wake::{block_queue, waker::waker_from_task},
-    current::{
-        get_current_task, get_user_addr, get_user_data, BLOCK_QUEUES, STACK_HANDLER, USER_SCHEDULER,
-    },
+    current::{get_current_task, get_user_data, BLOCK_QUEUES, STACK_HANDLER, USER_SCHEDULER},
     irq::IrqGuard,
     schedule::scheduler::Scheduler,
     set_pre_stack,
@@ -16,7 +14,7 @@ use crate::{
     TrapInfoVirtImpl, SMP,
 };
 #[cfg(feature = "vdso_only")]
-use core::{pin::Pin, sync::atomic::Ordering};
+use core::sync::atomic::Ordering;
 #[cfg(feature = "vdso_only")]
 use spin::mutex::SpinMutex;
 #[cfg(feature = "vdso_only")]
@@ -60,7 +58,8 @@ pub extern "C" fn kernel_init_main(init_stack: *mut (), init_task_ptr: *const ()
     // );
 
     // 调度器初始化，虽然名称是USER_SCHEDULER，但它是内核调度器的实例，且在内核空间中存储和使用。
-    Scheduler::init(unsafe { Pin::new_unchecked(&USER_SCHEDULER) }, 0);
+    // C3-04 审核：无 sources 自引用，不再构造 Pin；init 不创建 trap handler（Q-071/Q-073）。
+    Scheduler::init(&USER_SCHEDULER, 0);
     get_vvar_data!(KERNEL_SCHEDULER).store(
         USER_SCHEDULER.get().unwrap() as *const Scheduler as *mut Scheduler,
         Ordering::Release,
@@ -169,7 +168,8 @@ pub extern "C" fn process_init(vspace: *mut ()) -> usize {
     // 初始化用户态vDSO私有数据。
     // 需要在此处初始化的原因是需要初始化进程调度器，之后才能将该进程的任务放入调度器中。
     let user_scheduler = unsafe { get_user_data(&USER_SCHEDULER, Some(vspace)) };
-    Scheduler::init_except_sources(unsafe { Pin::new_unchecked(user_scheduler) }, pid);
+    // C3-04 审核：构造即包含完整就绪队列，不再等待 user_init 填写事件源。
+    Scheduler::init(user_scheduler, pid);
     get_vvar_data!(PROCESS_INFO_TABLE).table[pid]
         .scheduler
         .store(
@@ -253,22 +253,18 @@ extern "C" {
 
 /// 在内核态调用的，用户态调度器初始化接口，每个用户进程初始化一次。
 ///
-/// 通过 vspace 显式定位目标地址空间中的 vDSO，完成 scheduler sources 初始化。
-/// 每个事件源分别保存用户态和内核态地址，内部事件源与外部事件源都不依赖相对Scheduler的固定偏移。
+/// C3-04 审核：事件源已删除，本入口暂保留以兼容 OS 调用顺序，只检查 process_init 已完成。
+/// 不创建 handler、不注册通信队列；初始化接口是否合并仍按 Q-047/C10 处理。
 ///
 /// 该函数不会切换任务。初始化完成后若需切换任务，则需再调用`reschedule`函数。
 #[cfg(feature = "vdso_only")]
 #[unsafe(no_mangle)]
 pub extern "C" fn user_init(vspace: *mut ()) {
     let scheduler = unsafe { get_user_data(&USER_SCHEDULER, Some(vspace)) };
-    let user_scheduler = unsafe { get_user_addr(&USER_SCHEDULER, Some(vspace)) };
-    Scheduler::init_sources(
-        unsafe { Pin::new_unchecked(scheduler) },
-        user_scheduler,
-        vspace,
+    assert!(
+        scheduler.get().is_some(),
+        "user_init requires process_init first"
     );
-    // 用户态不需要初始化CURRENT_TASK、IN_KERNEL、STACK_HANDLER和CURRENT_VSPACE，因为它们在内核态切换到用户态任务时会被正确设置。
-    // （TODO: 真的吗？）
 }
 
 /// 将任务放入当前进程、当前特权级的就绪队列。
@@ -381,17 +377,12 @@ pub extern "C" fn current_vspace() -> usize {
     get_vvar_data!(CURRENT_VSPACE)[SMPVirtImpl::cpu_id()].load(Ordering::Acquire)
 }
 
-/// 在trap处理任务中运行的函数。
-///
-/// OS需在`TrapInfo::new_handler`的实现中，用这个函数创建trap处理任务。
-/// 该函数的参数即为`new_handler`接口中传入的参数，即指向trap等待队列中某个核心的队列的指针。
-/// 共享handler队列中，该参数指向完整TrapWaitQueue，具体TrapInfo队列由handler运行时所在CPU决定。
-///
-/// 需要在关中断环境下调用。
+/// C3-05 审核：仅保留旧导出签名；Q-073 规定 C3～C6 不支持此执行路径。
+/// C7 将接入固定 CPU 的 handler；当前调用会明确报错，也不解引用旧 scheduler 参数。
 #[cfg(feature = "vdso_only")]
 #[unsafe(no_mangle)]
-pub extern "C" fn trap_handler(scheduler: *const ()) {
-    crate::schedule::trap_wait_queue::trap_handler(unsafe { &*(scheduler as *const Scheduler) });
+pub extern "C" fn trap_handler(_scheduler: *const ()) {
+    panic!("trap_handler requires the C7 registered handler path");
 }
 
 /// 获取当前任务指针

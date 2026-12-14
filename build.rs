@@ -4,8 +4,7 @@ fn main() {
     vdso_helper::mut_cfg! {
         /// CPU核心数量
         const CPU_NUM: usize = 1;
-        /// 单个调度器内的事件源最大数量
-        const EVENT_SORCE_NUM: usize = 8;
+        // C3-06 审核：sources 已删除，不再导出无用途的 EVENT_SORCE_NUM 配置（B2 E-01）。
         /// 就绪队列大小
         const READY_QUEUE_SIZE: usize = 256;
         /// trap等待队列大小

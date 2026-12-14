@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""C2-14 审核：复用 C1/C2 验证入口，默认只跑主机测试和一次 RISC-V 编译。"""
+"""C3-06 审核：复用 C1/C2 验证入口，默认仍只跑主机测试和一次 RISC-V 编译。"""
 import argparse
 import os
 from pathlib import Path
@@ -17,7 +17,8 @@ def run(args, *, env=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("stage", choices=["c1", "c2"])
+    # C3-06 审核：延用 C1/C2 最小验证，不再增加一套构建入口。
+    parser.add_argument("stage", choices=["c1", "c2", "c3"])
     parser.add_argument("--full", action="store_true", help="also run static audit and extra targets")
     parser.add_argument("--vdso", action="store_true", help="also link vDSO and generate wrapper")
     parser.add_argument("--output-root", type=Path, default=Path("/tmp/vsched2-code-check"))
@@ -25,7 +26,7 @@ def main():
     output = args.output_root.resolve()
     cargo = ["cargo", "+" + TOOLCHAIN]
     # C2-14 审核：旧矩阵和审计保留为可选项，不再增加每次验证的默认负担。
-    if args.stage == "c2" and args.full:
+    if args.stage in {"c2", "c3"} and args.full:
         run([sys.executable, "scripts/code-check/check-c2-state-access.py"])
     test = cargo + ["test", "--offline", "--locked", "--lib", "--target",
                     "x86_64-unknown-linux-gnu", "--target-dir", output / "tests"]
@@ -48,7 +49,7 @@ def main():
         run(cargo + ["run", "--offline", "--locked", "--manifest-path",
                      "scripts/code-check/c1-vdso-check/Cargo.toml", "--target-dir",
                      output / "build-tool", "--", vdso], env=env)
-        if args.stage == "c2":
+        if args.stage in {"c2", "c3"}:
             run([sys.executable, "scripts/code-check/check-c2-vdso.py", vdso])
     return 0
 

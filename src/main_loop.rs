@@ -14,7 +14,7 @@ use crate::{
     block_and_wake::waker::waker_from_task,
     current::{
         self, get_current_task, get_user_data, set_current_task, BLOCK_QUEUES, STACK_HANDLER,
-        USER_SCHEDULER,
+        TRAP_WAIT_QUEUES, USER_SCHEDULER,
     },
     get_sp,
     interface::{
@@ -55,6 +55,9 @@ use vdso_helper::{
 /// - 3: `utok_schedule`
 #[no_mangle]
 pub extern "C" fn trap_entry(trap_type: usize, privilege: usize) -> usize {
+    // C3-05 审核：按 Q-073，中间态没有有效 handler；在改栈、任务状态或入队前拒绝普通 trap。
+    // 参数 2 的主动 into_kernel 路径暂沿用；C6/C7 接入 K/登记 handler 后移除此限制。
+    assert_eq!(trap_type, 2, "trap processing requires the C6/C7 paths");
     // C1 审核：只有明确位于内核的入口才读取 CSR；用户入口不能执行原来的无条件断言。
     // 依据：doc/design/irq-interface.md「规则与不变量」I-02。
     if privilege == 0 {
@@ -115,11 +118,9 @@ pub extern "C" fn trap_entry(trap_type: usize, privilege: usize) -> usize {
                 //     "trap entry: current task {:#x}, state {:?} -> Blocked",
                 //     current_task as *const _ as usize, prev_state
                 // );
-                let scheduler =
-                    unsafe { &*get_vvar_data!(KERNEL_SCHEDULER).load(Ordering::Acquire) };
-                // trap处理需要传入任务
-                scheduler
-                    .push_trap(capture_trap_info(current_task), Some(current_task), cpu_id)
+                // C3-03 审核：保留请求存储路径供 C6 重写，不再通过 Scheduler 更新事件源优先级。
+                TRAP_WAIT_QUEUES[cpu_id]
+                    .push_trap(capture_trap_info(current_task), Some(current_task))
                     .unwrap();
                 // C2-10 审核：先构造并发布 TrapInfo，再解锁；避免另一核提前唤醒后覆盖保存现场。
                 // from_task 读取现场时不再获取本任务状态锁，OS 适配需按 Q-076 一并核对。
@@ -197,11 +198,9 @@ pub extern "C" fn trap_entry(trap_type: usize, privilege: usize) -> usize {
                 assert!(old.is_none());
                 drop(stacks);
 
-                let scheduler =
-                    unsafe { &*get_vvar_data!(KERNEL_SCHEDULER).load(Ordering::Acquire) };
-                // 外部中断处理不需要传入任务
-                scheduler
-                    .push_trap(capture_trap_info(current_task), None, SMPVirtImpl::cpu_id())
+                // C3-03 审核：中断请求同样属于内核 per-CPU 队列，不贡献 Scheduler 优先级。
+                TRAP_WAIT_QUEUES[cpu_id]
+                    .push_trap(capture_trap_info(current_task), None)
                     .unwrap();
                 if scheduler_waiting {
                     // 等待上下文只为TrapInfo提供稳定快照，不是被中断的普通
@@ -732,7 +731,8 @@ pub(crate) unsafe extern "C" fn run_coroutine() -> usize {
         // C2-09 审核：先在短锁内领取运行权，poll 前释放；依据 run_task 时序与 Q-076。
         let guard = TaskStateGuard::new(current_task);
         let previous = guard.set_state(TaskState::Running);
-        assert!(matches!(previous, TaskState::Ready | TaskState::Blocked));
+        // C3-01 审核：已无直接提供 Blocked 任务的事件源，普通候选只能来自就绪队列。
+        assert_eq!(previous, TaskState::Ready);
         assert_eq!(
             guard.set_action(SchedAction::JustBlock),
             SchedAction::JustBlock
@@ -766,7 +766,8 @@ pub(crate) unsafe extern "C" fn run_thread() -> ! {
         // C2-09 审核：状态锁只覆盖 Running 发布，不能跨上下文恢复持锁。
         let guard = TaskStateGuard::new(task);
         let previous = guard.set_state(TaskState::Running);
-        assert!(matches!(previous, TaskState::Ready | TaskState::Blocked));
+        // C3-01 审核：Blocked 必须先经通知发布 Ready，不能绕过就绪交接直接恢复。
+        assert_eq!(previous, TaskState::Ready);
     }
     // C2-01 审核：不再让 OS 猜测 restore_context 的语义；依据 Q-064/ B2 T-07。
     match task.context_type() {

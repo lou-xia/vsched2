@@ -8,10 +8,13 @@ use spin::mutex::SpinMutex;
 use vdso_helper::{get_vvar_data, log::warn, vvar_data};
 
 use crate::block_and_wake::block_queue::BlockQueues;
+// C5-08 审核：共享数组只含内联锁、计数和不透明等待条目；不引用本地 BlockQueues。
+use crate::block_and_wake::shared_queue::SharedBlockQueues;
 use crate::{
     interface::{SMPVirtImpl, TaskVirtImpl, UserData, UserDataVirtImpl, CPU_NUM, SMP},
     schedule::{
-        process_info::ProcessInfoTable, scheduler::Scheduler, trap_wait_queue::TrapWaitQueue,
+        process_info::ProcessInfoTable, receive_queue::ReceiveQueues, scheduler::Scheduler,
+        trap_wait_queue::TrapWaitQueue,
     },
     stack::StackHandler,
 };
@@ -85,6 +88,11 @@ vvar_data! {
     ///
     /// 存储了进程的最高优先级（全局共享）和地址空间（仅内核态访问），且承担了分配进程号的功能。
     PROCESS_INFO_TABLE: ProcessInfoTable,
+    /// C5-03 审核：Q-065 的独立接收队列数组；元素指针只由目标域解释，队列本体不含堆指针。
+    /// Default 必须初始化槽序号；OS 重建 VVAR 后按新大小映射，不能只清零或复用旧布局。
+    RECEIVE_QUEUES: ReceiveQueues,
+    /// C5-08 审核：通信 I-09 的共享批处理等待；必须随新版 VvarData Default 构造。
+    SHARED_BLOCK_QUEUES: SharedBlockQueues,
 }
 
 // C4-02 审核：Q-019/B2 S-04～S-05 要求删除 VVAR 槽，改用内核映射私有数据。

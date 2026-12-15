@@ -482,3 +482,41 @@ fn c2_full_and_targeted_block_queue() {
     );
     assert!(queues.free(id));
 }
+
+#[test]
+fn c5_receive_entry_can_use_existing_early_and_late_wake_handoff() {
+    // C5-07 审核：复用 C2 的本域 Task/状态锁 mock，只走查 C8 将使用的交接顺序。
+    // 这里手工消费接收条目，不表示生产 uschedule 已实现搬运，也不模拟跨地址空间映射。
+    use crate::schedule::receive_queue::{ReceiveEntry, ReceiveQueue};
+    init();
+    for already_blocked in [false, true] {
+        let mock = MockTask::new(ContextType::Thread);
+        let task = mock.task();
+        TaskStateGuard::new(task).prepare_wait();
+        if already_blocked {
+            assert_eq!(TaskStateGuard::new(task).finish(None).0, TaskState::Blocked);
+        }
+        let queue = ReceiveQueue::new();
+        queue
+            .try_push(
+                ReceiveEntry {
+                    task: task.to_ptr() as *mut (),
+                    data: 42,
+                },
+                HIGHEST_PRIORITY,
+            )
+            .unwrap();
+        let notification = queue.try_consumer().unwrap().try_pop().unwrap();
+        let target = unsafe { TaskVirtImpl::from_ptr(notification.task) };
+        target.set_wake_data(notification.data);
+        let guard = TaskStateGuard::new(target);
+        assert_eq!(guard.notify(), already_blocked);
+        if !already_blocked {
+            assert_eq!(guard.finish(None).0, TaskState::Ready);
+        }
+        assert_eq!(guard.state(), TaskState::Ready);
+        assert!(!guard.notify());
+        assert_eq!(mock.data.load(Ordering::Acquire), 42);
+        assert!(queue.is_drained());
+    }
+}

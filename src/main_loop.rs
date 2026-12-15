@@ -476,6 +476,13 @@ fn push_prev_task_locked(state: TaskState, wait_queue_id: Option<u32>, guard: &T
     match state {
         TaskState::Ready => {
             let current_task = get_current_task();
+            // C5-12 审核：访问-02/Q-065；主动交接属于本域，不能解引用内核写入的用户别名。
+            USER_SCHEDULER
+                .get()
+                .expect("local scheduler initialized")
+                .push_task(current_task)
+                .expect("failed to publish ready task");
+            /* C5-12：保留旧跨域路由供 C8 对照，不再运行。
             // C2 中保留旧路由；跨域 Task 访问由 C3/C6/C8 删除，不在此重写进程选择。
             let target = if current_task.is_kernel() {
                 // C4-02 审核：沿用旧本域路由，内核目标使用私有指针；C8 再统一路由。
@@ -494,11 +501,35 @@ fn push_prev_task_locked(state: TaskState, wait_queue_id: Option<u32>, guard: &T
             target
                 .push_task(current_task)
                 .expect("failed to publish ready task");
+            */
         }
         TaskState::Blocked => {
             if let Some(id) = wait_queue_id {
                 // C2-07 审核：锁序为状态锁 -> 阻塞队列锁；通知提前到达则在同一锁内改 Ready。
-                let blocked = BLOCK_QUEUES.block_or_resume(id, get_current_task(), guard);
+                // C5-09 审核：共享等待只登记不透明标识；持任务锁到入队/状态稳定，依据 I-09。
+                let blocked = if crate::block_and_wake::shared_queue::is_shared(id) {
+                    use crate::block_and_wake::shared_queue::SharedWaiter;
+                    let task = get_current_task();
+                    let waiter = (!task.is_kernel())
+                        .then(|| {
+                            SharedWaiter::new(task.pid(), task.to_ptr().cast_mut(), task.priority())
+                        })
+                        .flatten();
+                    let blocked = waiter.is_some_and(|waiter| {
+                        get_vvar_data!(SHARED_BLOCK_QUEUES)
+                            .park(id, waiter)
+                            .unwrap_or(false)
+                    });
+                    // 有通知/无效端点/重复等待都不能覆盖已有等待者，也不能丢失当前任务。
+                    guard.set_state(if blocked {
+                        TaskState::Blocked
+                    } else {
+                        TaskState::Ready
+                    });
+                    blocked
+                } else {
+                    BLOCK_QUEUES.block_or_resume(id, get_current_task(), guard)
+                };
                 if !blocked {
                     push_prev_task_locked(TaskState::Ready, None, guard);
                 }

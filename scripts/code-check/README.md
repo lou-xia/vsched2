@@ -4,11 +4,13 @@
 
 | 文件 | 用途 |
 |---|---|
-| run-checks.py | C1～C4 共用入口；默认仅主机测试和 RISC-V 四核编译；--full 增加旧矩阵/审计，--vdso 增加完整生成验证 |
+| run-checks.py | C1～C5 共用入口；默认仅主机测试和 RISC-V 四核编译；--full 增加旧矩阵/审计，--vdso 增加完整生成验证 |
 | c1-irq-tests.rs | C1 IRQ mock；由 src/irq.rs 的 cfg(test) 加载 |
 | c2-task-tests.rs | C2 接口/状态锁/通知竞态测试；由 src/lib.rs 的 cfg(test) 加载 |
 | c3-queue-tests.rs | 复用 C2 mock，检查就绪队列优先级/FIFO/容量/并发领取与 trap 队列隔离 |
 | c4-stack-tests.rs | 复用库内测试入口和 vtable 机制，检查两核/两域独立锁与栈槽、预保存栈交接、池满释放与复用；不切换真实 sp |
+| c5-receive-tests.rs | 接收队列 FIFO/容量/序号复用、不透明任务投递、单消费者交接、多生产者及摘要竞争；C2 mock 中另有提前/延后唤醒交接走查 |
+| c5-shared-tests.rs | 共享等待/消息计数、提前通知与并发登记、满接收队列重试、在途禁止回收、共享锁忙时不等待；由 shared_queue 的 cfg(test) 加载 |
 | check-c2-state-access.py | C2 原始状态访问与旧接口回归审计；不是 Rust 语义证明 |
 | c1-vdso-check/ | 固定版本的独立 vDSO 生成器，供 C1/C2 共用 |
 | check-c2-vdso.py | 复核 Task 注册顺序与 ELF/wrapper 偏移 |
@@ -17,10 +19,10 @@
 运行：
 
 ```bash
-python3 scripts/code-check/run-checks.py c4
+python3 scripts/code-check/run-checks.py c5
 ```
 
-默认复用原有测试和编译目录，不新增验证框架。主机测试覆盖状态交接、提前/重复唤醒、接口参数、C3 队列和 C4 栈池操作；RISC-V 编译检查共享代码及导出函数能否编译。不默认运行 vDSO 链接、QEMU 或全仓文档扫描。c2/c3/c4 均运行当前所有库内测试，名称不表示回退到历史代码。
+默认复用原有测试和编译目录，不新增验证框架。主机测试覆盖状态交接、提前/重复唤醒、接口参数、C3/C5 队列和 C4 栈池操作；RISC-V 编译检查共享代码及导出函数能否编译。不默认运行 vDSO 链接、QEMU 或全仓文档扫描。c2/c3/c4/c5 均运行当前所有库内测试，名称不表示回退到历史代码。C5 的本域 Task 交接是手工走查，不表示生产 uschedule 已接入。
 
 需要扩大检查范围时再加 `--full`（静态审计、单核 RISC-V、x86 接口）或 `--vdso`（链接和生成 wrapper）；两者可组合。
 

@@ -9,7 +9,7 @@ use crate::{
         STACK_HANDLER, USER_SCHEDULER,
     },
     irq::IrqGuard,
-    schedule::scheduler::Scheduler,
+    schedule::{receive_queue::ReceiveEntry, scheduler::Scheduler},
     set_pre_stack,
     stack::StackHandler,
     task_state::TaskStateGuard,
@@ -27,6 +27,8 @@ use vdso_helper::{
 };
 
 pub use core::task::Poll;
+// C5-11 审核：输出凭据供 wrapper/通信侧保存；类型字段不公开，不传目标域函数指针。
+pub use crate::block_and_wake::shared_queue::PendingSharedWake;
 use vdso_helper::async_api;
 
 /// 在内核的主核心调用的调度器初始化接口。
@@ -164,6 +166,14 @@ pub extern "C" fn process_init(vspace: *mut ()) -> usize {
     let pid = get_vvar_data!(PROCESS_INFO_TABLE)
         .register_process()
         .expect("Failed to register process");
+    // C5-03 审核：VVAR Default 已构造队列；pid 重用时沿用已排空的序号，不覆盖在途通知。
+    assert!(
+        get_vvar_data!(RECEIVE_QUEUES)
+            .get(pid)
+            .unwrap()
+            .is_drained(),
+        "process_init requires a drained receive queue"
+    );
     get_vvar_data!(PROCESS_INFO_TABLE).table[pid]
         .vspace
         .store(vspace, Ordering::Release);
@@ -197,6 +207,16 @@ pub extern "C" fn process_init(vspace: *mut ()) -> usize {
 #[cfg(feature = "vdso_only")]
 #[unsafe(no_mangle)]
 pub extern "C" fn process_drop(pid: usize) {
+    // C5-03 审核：先停止新投递并等待在途发送/消费是 OS 前提；本检查不能替代关闭协议。
+    // 没有自动丢弃/释放队列中的异域任务指针；完整生命周期在 C10 联调。
+    assert!(pid != 0 && pid < crate::PROCESS_NUM, "invalid process id");
+    assert!(
+        get_vvar_data!(RECEIVE_QUEUES)
+            .get(pid)
+            .unwrap()
+            .is_drained(),
+        "process_drop requires a drained receive queue"
+    );
     get_vvar_data!(PROCESS_INFO_TABLE).unregister_process(pid);
 }
 
@@ -280,6 +300,7 @@ pub extern "C" fn user_init(vspace: *mut ()) {
 /// 将任务放入当前进程、当前特权级的就绪队列。
 ///
 /// task指针指向实现了`Task` trait的类型。
+/// C5-05：必须是当前调用域内有效的 Task 指针，不接受来自别的地址空间的裸指针。
 ///
 /// 返回值表示是否成功放入。
 #[cfg(feature = "vdso_only")]
@@ -288,13 +309,15 @@ pub extern "C" fn push_task_into_current(task: *const ()) -> bool {
     // C1 审核：在就绪队列锁之前保护本核，防止中断重入同一把锁。
     // 依据：doc/analysis/reentrancy/outside-loop-apis.md「4. 就绪队列入队 API」。
     let _irq = IrqGuard::new();
-    let scheduler = USER_SCHEDULER.get().unwrap();
-    unsafe { scheduler.push_task(TaskVirtImpl::from_ptr(task)).is_ok() }
+    // C5-05 审核：复用本域校验，不能借此入口绕过跨进程接收队列（B2 E-06）。
+    push_task(task)
 }
 
 /// 将任务放入它所属的就绪队列。
 ///
-/// 可以在内核或用户态调用。在用户态调用时，如果传入任务不属于当前进程，则会失败。
+/// 可以在内核或用户态调用；只直接入当前调用域的就绪队列。
+/// C5-05：内核只接受内核 Task，用户只接受本进程用户 Task；跨域使用 wake_task_into_process。
+/// task 必须可由当前域 Task 实现访问；接口不能安全识别任意异域或悬空裸指针。
 ///
 /// task指针指向实现了`Task` trait的类型。
 ///
@@ -305,9 +328,23 @@ pub extern "C" fn push_task(task: *const ()) -> bool {
     // C1 审核：先保护本核，再读取 cpu_id/IN_KERNEL 和获取就绪队列锁。
     // 依据：doc/analysis/reentrancy/outside-loop-apis.md「4. 就绪队列入队 API」。
     let _irq = IrqGuard::new();
+    // C5-05 审核：先拒绝空值，调用者仍须保证非空指针在本域有效。
+    if task.is_null() {
+        return false;
+    }
     let task = unsafe { TaskVirtImpl::from_ptr(task) };
     let cpu_id = SMPVirtImpl::cpu_id();
     let in_kernel = get_vvar_data!(IN_KERNEL)[cpu_id].load(Ordering::Acquire);
+    if task.is_kernel() != in_kernel {
+        return false;
+    }
+    if !in_kernel && task.pid() != get_vvar_data!(CURRENT_VSPACE)[cpu_id].load(Ordering::Acquire) {
+        return false;
+    }
+    // C5-05 审核：任务可使用不同 vspace，但内核 Task 一律属于同一个内核 Scheduler。
+    return USER_SCHEDULER.get().unwrap().push_task(task).is_ok();
+    /* C5-05 审核：旧跨域路由供后续审核对照，已停用；不能经 ProcessInfo.scheduler
+       的内核别名直接向目标用户队列入队。C8 重写旧循环时再核对是否可删除。
     let scheduler = if in_kernel {
         if task.is_kernel() {
             USER_SCHEDULER.get().unwrap() // 在内核，USER_SCHEDULER代表内核调度器
@@ -341,9 +378,11 @@ pub extern "C" fn push_task(task: *const ()) -> bool {
         USER_SCHEDULER.get().unwrap()
     };
     scheduler.push_task(task).is_ok()
+    */
 }
 
-/// 将任务放入pid指定的进程的就绪队列。只能在内核调用。
+/// 兼容旧符号；现在只允许内核将内核任务放入 pid=0 的内核调度器。
+/// C5-05：不再支持向任意用户进程的就绪队列直接入队，使用 wake_task_into_process。
 ///
 /// task指针指向实现了`Task` trait的类型。
 ///
@@ -351,9 +390,16 @@ pub extern "C" fn push_task(task: *const ()) -> bool {
 #[cfg(feature = "vdso_only")]
 #[unsafe(no_mangle)]
 pub extern "C" fn push_task_into_process(task: *const (), pid: usize) -> bool {
-    // C1 审核：目标可能就是当前进程，入队前也需本核 IRQ 保护；不改变本接口的旧路由。
+    // C1/C5-05 审核：沿用入队前的本核 IRQ 保护，旧跨域路由按 B2 E-06 收窄。
     // 依据：doc/analysis/reentrancy/outside-loop-apis.md「4. 就绪队列入队 API」。
     let _irq = IrqGuard::new();
+    // C5-05 审核：先检查显式目标，拒绝时不访问 task；保留公开签名，不保留旧跨域能力。
+    let cpu_id = SMPVirtImpl::cpu_id();
+    if pid != 0 || !get_vvar_data!(IN_KERNEL)[cpu_id].load(Ordering::Acquire) {
+        return false;
+    }
+    return push_task(task);
+    /* C5-05 审核：旧实现注释保留；C8/C10 再核对使用方，不能恢复异域直接入队。
     if get_vvar_data!(PROCESS_INFO_TABLE).table[pid]
         .valid
         .load(Ordering::Acquire)
@@ -372,6 +418,35 @@ pub extern "C" fn push_task_into_process(task: *const (), pid: usize) -> bool {
                 .push_task(TaskVirtImpl::from_ptr(task))
                 .is_ok()
         }
+    }
+    */
+}
+
+/// 投递目标用户进程的唤醒通知，不直接修改目标任务或其就绪队列。
+///
+/// C5-04：task 是目标进程可解释的不透明指针；发送方不得解引用它或调用目标 Task。
+/// pid/priority 来自通信协议；调用方保证任务属于 pid，且通知搬运前任务/进程保持有效。
+/// 成功返回 0；-1 暂满，-2 无效/未登记/内核 pid，-3 空指针，-4 优先级越界。
+/// 失败保留原任务/数据与重试责任；成功仅交付通知，实际状态交接在 C8 的 uschedule 搬运。
+#[cfg(feature = "vdso_only")]
+#[unsafe(no_mangle)]
+pub extern "C" fn wake_task_into_process(
+    pid: usize,
+    task: *mut (),
+    data: u64,
+    priority: isize,
+) -> isize {
+    // C5-04 审核：内核发布短过程仍使用 C1 IRQ guard；用户 no-op，队列只操作共享原子量。
+    // 已知的任务/进程销毁并发限制沿用现有设计；不为校验身份去访问异域 TCB。
+    let _irq = IrqGuard::new();
+    match get_vvar_data!(RECEIVE_QUEUES).send(
+        get_vvar_data!(PROCESS_INFO_TABLE),
+        pid,
+        ReceiveEntry { task, data },
+        priority,
+    ) {
+        Ok(()) => 0,
+        Err((error, _entry)) => error as isize,
     }
 }
 
@@ -587,6 +662,110 @@ async_api!(exit_async, ExitFuture, exit_poll);
 
 // ----------阻塞队列API----------
 
+/// C5-08：分配 VVAR 共享批处理等待端点；失败返回 u32::MAX。
+/// 返回的共享号可传给 block/block_async，但不能传给本域 wake 系列接口。
+#[cfg(feature = "vdso_only")]
+#[unsafe(no_mangle)]
+pub extern "C" fn alloc_shared_block_queue() -> u32 {
+    let _irq = IrqGuard::new();
+    get_vvar_data!(SHARED_BLOCK_QUEUES)
+        .alloc()
+        .unwrap_or(u32::MAX)
+}
+
+/// C5-08：关闭生产者和等待者、等待在途调用结束后回收空端点。
+/// 存在消息、等待者或未投递凭据时返回 false；不能代替外部关闭/注销同步。
+#[cfg(feature = "vdso_only")]
+#[unsafe(no_mangle)]
+pub extern "C" fn free_shared_block_queue(id: u32) -> bool {
+    let _irq = IrqGuard::new();
+    get_vvar_data!(SHARED_BLOCK_QUEUES).free(id)
+}
+
+/// C5-10/14：查询已通知但尚未处理的消息数；-1 为等待，MIN 为无效号或暂忙。
+/// 唯一服务任务只在计数为正时取下一条请求，不能绕过计数直接消费请求队列。
+#[cfg(feature = "vdso_only")]
+#[unsafe(no_mangle)]
+pub extern "C" fn shared_message_count(id: u32) -> isize {
+    let _irq = IrqGuard::new();
+    get_vvar_data!(SHARED_BLOCK_QUEUES)
+        .message_count(id)
+        .unwrap_or(isize::MIN)
+}
+
+/// C5-10/14：唯一服务任务处理完一条请求后递减一次；无计数、无效号或暂忙返回 false。
+/// 暂忙时保留“消息已处理、尚未记账”状态并重试此调用，不得重复处理消息。
+#[cfg(feature = "vdso_only")]
+#[unsafe(no_mangle)]
+pub extern "C" fn shared_consume_message(id: u32) -> bool {
+    let _irq = IrqGuard::new();
+    get_vvar_data!(SHARED_BLOCK_QUEUES).consume_message(id)
+}
+
+// C5-11 审核：只写目标接收队列，投递成功才清空凭据；与直接发送共用错误码。
+#[cfg(feature = "vdso_only")]
+fn deliver_shared_wake(pending: &mut PendingSharedWake) -> isize {
+    get_vvar_data!(SHARED_BLOCK_QUEUES)
+        .retry(pending, |pid, task, data, priority| {
+            get_vvar_data!(RECEIVE_QUEUES)
+                .send(
+                    get_vvar_data!(PROCESS_INFO_TABLE),
+                    pid,
+                    ReceiveEntry { task, data },
+                    priority,
+                )
+                .map_err(|(error, _)| error)
+        })
+        .map_or_else(|error| error as isize, |()| 0)
+}
+
+/// C5-10/11：发布一条业务请求成功后通知一次。0=唤醒已投递，1=仅累计消息。
+/// -1..-4 为投递错误，out 接管唯一待投递凭据；此时只重试，不可再次 notify。
+/// -5=无效共享号，-6=计数溢出，-7=out 为空指针或仍持待投递凭据；这三种不增加计数。
+/// C5-14：-8=共享锁暂忙，尚未计数；保留请求并稍后重试 notify，不能在内核自旋等用户锁。
+/// data 只是服务任务唤醒时携带的提示；每条请求的数据仍在业务请求队列，不能靠此传全部消息。
+///
+/// # Safety
+/// out 必须指向当前域独占、有效且已初始化为 PendingSharedWake::empty() 的对象。
+/// 通信侧保证请求/目标任务存活，保留失败凭据直到重试成功；不得复制或丢弃非空凭据。
+#[cfg(feature = "vdso_only")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn shared_notify(id: u32, data: u64, out: *mut PendingSharedWake) -> isize {
+    let _irq = IrqGuard::new();
+    let Some(out) = (unsafe { out.as_mut() }) else {
+        return -7;
+    };
+    if out.is_pending() {
+        return -7;
+    }
+    match get_vvar_data!(SHARED_BLOCK_QUEUES).notify(id, data) {
+        Err(error) => error as isize,
+        Ok(None) => 1,
+        Ok(Some(mut pending)) => {
+            let result = deliver_shared_wake(&mut pending);
+            if result != 0 {
+                *out = pending;
+            }
+            result
+        }
+    }
+}
+
+/// C5-11：重试失败的唤醒投递，不再增加消息数；0 成功并清空凭据，错误时保留。
+///
+/// # Safety
+/// pending 指向当前域独占的有效初始化对象；非空值须是同一端点发出的原始唯一凭据。
+/// 必须满足 shared_notify 的存活和关闭约定；不得复制凭据或与另一线程并发重试。
+#[cfg(feature = "vdso_only")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn retry_shared_wake(pending: *mut PendingSharedWake) -> isize {
+    let _irq = IrqGuard::new();
+    let Some(pending) = (unsafe { pending.as_mut() }) else {
+        return -7;
+    };
+    deliver_shared_wake(pending)
+}
+
 /// 可用的阻塞队列数量，也就是队列号的上界。
 #[cfg(feature = "vdso_only")]
 #[unsafe(no_mangle)]
@@ -650,6 +829,9 @@ pub extern "C" fn block_queue_len(id: u32) -> usize {
 /// 线程阻塞到指定的阻塞队列。
 ///
 /// 返回时，当前线程已被唤醒，或者因为取得了通知而无需阻塞。
+/// C5-09：共享号由 alloc_shared_block_queue 分配，只用于单个用户批处理服务任务；
+/// 有消息时无需阻塞但不会消耗消息数，处理后须调用 shared_consume_message。
+/// C5-14：共享端点暂忙时也可能直接返回；线程/协程恢复后都必须重新检查消息计数。
 ///
 /// 需要与 [`block_wake`] / [`block_wake_all`] / [`block_wake_task`] 配合使用：
 /// 不能用Waker唤醒阻塞在本队列上的线程。
@@ -683,7 +865,7 @@ pub struct BlockFuture {
 impl BlockFuture {
     /// 创建一个阻塞到队列号为`id`的阻塞队列的Future状态。
     ///
-    /// `id`需要是由[`alloc_block_queue`]分配且尚未归还的队列号。
+    /// C5-09：id 可为本域队列或共享批处理队列号，必须保持已分配且尚未关闭。
     pub fn new(id: u32) -> Self {
         Self { id, parked: false }
     }
@@ -714,6 +896,7 @@ pub extern "C" fn block_poll(fut: *mut BlockFuture, cx: &mut core::task::Context
 async_api!(block_async, BlockFuture, block_poll);
 
 /// 唤醒一个阻塞在指定队列上的任务。
+/// C5-06：队列及任务均属于当前调用域；跨进程通知不能复用本接口。
 ///
 /// 返回值：是否取出了任务。返回`false`表示没有阻塞中的任务，本次调用只缓存了一个通知。
 #[cfg(feature = "vdso_only")]
@@ -726,6 +909,7 @@ pub extern "C" fn wake(id: u32) -> bool {
 }
 
 /// 唤醒当前阻塞在指定队列上的全部任务，返回被唤醒的任务数。
+/// C5-06：只消费本域 BLOCK_QUEUES，不访问异域用户任务。
 ///
 /// 之后到来的任务仍然需要等待（若要使之后的任务也不阻塞，使用
 /// [`block_wake_all_including_future`]）。
@@ -739,6 +923,7 @@ pub extern "C" fn wake_all(id: u32) -> usize {
 }
 
 /// 唤醒当前及之后阻塞在指定队列上的全部任务，返回当前被唤醒的任务数。
+/// C5-06/09：永久放行只作用于本域队列；共享批处理使用 shared_notify。
 ///
 /// 该函数把队列置为“永久放行”状态，因此之后到来的任务也不会阻塞。
 #[cfg(feature = "vdso_only")]
@@ -751,6 +936,7 @@ pub extern "C" fn wake_all_including_future(id: u32) -> usize {
 }
 
 /// 定向唤醒一个任务，返回是否成功。
+/// C5-06：task 必须为本域有效指针；异域只可使用 wake_task_into_process 转交通知。
 ///
 /// 只有阻塞在指定队列上的任务才能被该函数唤醒。若任务不在该队列上（例如已经
 /// 被唤醒、尚未入队或阻塞在其它队列上），返回`false`且不修改任何状态。
@@ -761,6 +947,10 @@ pub extern "C" fn wake_task(id: u32, task: *const ()) -> bool {
     // C1 审核：定向唤醒也必须在获取队列锁、修改任务状态前保护本核。
     // 依据：doc/analysis/reentrancy/outside-loop-apis.md「7. 调度 API」。
     let _irq = IrqGuard::new();
+    // C5-06 审核：不能对空值构造引用；非空不代表已验证任务归属或存活。
+    if task.is_null() {
+        return false;
+    }
     let task = unsafe { TaskVirtImpl::from_ptr(task) };
     block_queue::wake_task(id, task)
 }

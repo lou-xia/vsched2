@@ -9,6 +9,12 @@ fn main() {
         const READY_QUEUE_SIZE: usize = 256;
         /// trap等待队列大小
         const TRAP_WAIT_QUEUE_SIZE: usize = 256;
+        // C5-01 审核：Q-065；有界序列槽队列要求容量至少 2 且为 2 的幂。
+        /// 每进程接收队列容量
+        const RECEIVE_QUEUE_SIZE: usize = 16;
+        // C5-08 审核：独立配置 VVAR 批处理等待端点数，不改变本地队列容量。
+        /// 全局共享批处理阻塞队列数量
+        const SHARED_BLOCK_QUEUE_NUM: usize = 16;
         /// 单个调度器内的阻塞队列数量
         ///
         /// 上限为64，因为阻塞队列号的分配使用一个`AtomicU64`位图。

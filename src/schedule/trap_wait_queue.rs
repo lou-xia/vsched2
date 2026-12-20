@@ -4,10 +4,17 @@
 use heapless::Deque;
 use spin::mutex::Mutex;
 
+#[cfg(any(feature = "vdso_only", test))]
+use crate::{task_state::TaskStateGuard, ContextType, Task, TaskState, TrapInfo};
 use crate::{TaskVirtImpl, TrapInfoVirtImpl, TRAP_WAIT_QUEUE_SIZE};
 
-// C3-03 审核：只迁移存储位置；C6/C7 再增加 is_shadow，不提前实现完成/委派协议。
-pub(crate) type TrapItem = (&'static TrapInfoVirtImpl, Option<&'static TaskVirtImpl>);
+// C6-04 审核：Q-071/B2 E-04；不依赖处理时的 cpu_id 猜测任务是否为 K。
+#[derive(Debug)]
+pub(crate) struct TrapItem {
+    pub(crate) trap_info: &'static TrapInfoVirtImpl,
+    pub(crate) task: Option<&'static TaskVirtImpl>,
+    pub(crate) is_shadow: bool,
+}
 
 pub(crate) struct TrapWaitQueue {
     queue: Mutex<Deque<TrapItem, TRAP_WAIT_QUEUE_SIZE>>,
@@ -24,13 +31,61 @@ impl TrapWaitQueue {
         &self,
         trap_info: &'static TrapInfoVirtImpl,
         task: Option<&'static TaskVirtImpl>,
+        is_shadow: bool,
     ) -> Result<(), TrapItem> {
         // C3-03 审核：不操作 Task/优先级；失败归还原条目，trap 入口按既定契约 panic。
-        self.queue.lock().push_back((trap_info, task))
+        self.queue.lock().push_back(TrapItem {
+            trap_info,
+            task,
+            is_shadow,
+        })
     }
 
     pub(crate) fn pop_trap(&self) -> Option<TrapItem> {
         // 消费者在解锁后处理请求，不持队列锁调用 handle 或任务状态接口。
         self.queue.lock().pop_front()
+    }
+
+    // C6-05/06 审核：OS 已完成保存/离栈；from_task、状态和请求发布在同一状态临界区。
+    // 同步任务先 Blocked 再发布；内核中断先捕获信息/发布请求，再直接放入就绪队列。
+    #[cfg(any(feature = "vdso_only", test))]
+    pub(crate) fn submit_saved(
+        &self,
+        task: &'static TaskVirtImpl,
+        is_shadow: bool,
+        interrupt: bool,
+        publish_ready: impl FnOnce(&'static TaskVirtImpl),
+    ) {
+        assert!(task.is_kernel() && task.context_type() == ContextType::Trap);
+        let guard = TaskStateGuard::new(task);
+        assert_eq!(
+            guard.state(),
+            if is_shadow {
+                TaskState::Blocked
+            } else {
+                TaskState::Running
+            }
+        );
+        if !is_shadow && !interrupt {
+            guard.set_state(TaskState::Blocked);
+        }
+        let ptr = TrapInfoVirtImpl::from_task(task.to_ptr());
+        assert!(!ptr.is_null(), "TrapInfo::from_task returned null");
+        let trap_info = unsafe { TrapInfoVirtImpl::from_ptr(ptr.cast()) };
+        self.push_trap(
+            trap_info,
+            if is_shadow || !interrupt {
+                Some(task)
+            } else {
+                None
+            },
+            is_shadow,
+        )
+        .expect("TrapWaitQueue is full");
+        if !is_shadow && interrupt {
+            guard.set_state(TaskState::Ready);
+            publish_ready(task);
+        }
+        // 不持状态锁调用 handler；C7 将在 submit 返回后唤醒固定 handler。
     }
 }

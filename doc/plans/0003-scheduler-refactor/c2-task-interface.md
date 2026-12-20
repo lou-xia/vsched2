@@ -125,6 +125,6 @@ python3 scripts/code-check/run-checks.py c2
 | RISC-V 四核编译 | CPU_NUM=4、vdso_only、离线编译通过；基本入口 run-checks.py c2 退出码 0 |
 | 改动范围 | 未修改既有 design、正式计划/问题台账、OS 仓、TCB/共享区布局；代码保留 C2-xx 审核注释 |
 
-新增 Waker 导出有 FFI 布局警告：Rust Waker 不是稳定 C ABI 类型，须使用同一工具链和配套生成的 wrapper；记录于 C2-R10。本次不重跑完整矩阵、vDSO 生成或文档全仓检查，不能沿用首轮生成验证来证明新增接口。
+新增 Waker 导出有 FFI 布局警告：Rust Waker 不是稳定 C ABI 类型，须使用同一工具链和配套生成的 wrapper；这是现有使用限制，不把稳定跨工具链 C ABI 列为本轮待实现功能。本次不重跑完整矩阵、vDSO 生成或文档全仓检查，不能沿用首轮生成验证来证明新增接口。
 
 库侧 C2 接口补齐，待用户审核与 OS 适配验证；不更新正式计划/问题台账，不关闭 Q-076，不提交或打 tag。测试没有执行真实寄存器恢复、OS/QEMU、用户 trap 或跨进程通信，不宣称 S0 已通过。complete_trap、K、接收队列和单核栈复用仍按后续切片实施。

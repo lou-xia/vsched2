@@ -116,22 +116,28 @@ fn c3_trap_storage_isolated_fifo_and_full() {
     let task = MockTask::new(ContextType::Trap).task();
     let first = trap_info();
     let second = trap_info();
-    queues[0].push_trap(first, Some(task)).unwrap();
-    queues[0].push_trap(second, None).unwrap();
+    // C6-04 审核：原存储测试显式传普通内核标志，并检查具名条目，测试含义不变。
+    queues[0].push_trap(first, Some(task), false).unwrap();
+    queues[0].push_trap(second, None, false).unwrap();
     assert!(queues[1].pop_trap().is_none());
     let item = queues[0].pop_trap().unwrap();
-    assert!(core::ptr::eq(item.0, first));
-    assert!(core::ptr::eq(item.1.unwrap(), task));
+    assert!(core::ptr::eq(item.trap_info, first));
+    assert!(core::ptr::eq(item.task.unwrap(), task));
+    assert!(!item.is_shadow);
     let item = queues[0].pop_trap().unwrap();
-    assert!(core::ptr::eq(item.0, second));
-    assert!(item.1.is_none());
+    assert!(core::ptr::eq(item.trap_info, second));
+    assert!(item.task.is_none());
+    assert!(!item.is_shadow);
     assert!(queues[0].pop_trap().is_none());
     for _ in 0..TRAP_WAIT_QUEUE_SIZE {
-        queues[1].push_trap(trap_info(), None).unwrap();
+        queues[1].push_trap(trap_info(), None, false).unwrap();
     }
     let extra = trap_info();
     assert!(core::ptr::eq(
-        queues[1].push_trap(extra, None).unwrap_err().0,
+        queues[1]
+            .push_trap(extra, None, false)
+            .unwrap_err()
+            .trap_info,
         extra
     ));
     for _ in 0..TRAP_WAIT_QUEUE_SIZE {

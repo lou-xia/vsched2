@@ -23,6 +23,9 @@ mod irq;
 mod main_loop;
 pub mod schedule;
 mod stack;
+// C6-03 审核：K 的私有状态交接也供主机测试调用，不引入共享区或新 OS trait。
+#[cfg(any(feature = "vdso_only", test))]
+mod shadow;
 #[cfg(any(feature = "vdso_only", test))]
 mod task_state;
 

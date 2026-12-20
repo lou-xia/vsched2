@@ -58,4 +58,4 @@ STACK_POOL_SIZE 仍表示每个 CPU 可缓存的空闲栈数量，不包括 curr
 
 最初新增测试缺少 LazyInit 数组的显式类型标注，修正后上述共用入口退出码为 0。编译仍有旧路径 unused/unreachable 和 Waker/Poll 的 FFI 布局警告，没有为了清警告扩大修改范围。
 
-未运行完整矩阵、vDSO 链接生成或 OS/QEMU。库内结构调整完成，保留 active 等待用户审核；不提交、不打 tag，不把正式设计标为 implemented。问题与后续边界统一记录到 [实现过程问题记录](实现过程问题记录.md#c4-审核项)，本片不修改 design/decisions 或重开已关闭 Q。
+未运行完整矩阵、vDSO 链接生成或 OS/QEMU。库内结构调整完成，保留 active 等待用户审核；不提交、不打 tag，不把正式设计标为 implemented。当前未解决的栈与映射问题见 [实现过程问题记录](实现过程问题记录.md) R-001/R-002/R-012，本片不修改 design/decisions 或重开已关闭 Q。

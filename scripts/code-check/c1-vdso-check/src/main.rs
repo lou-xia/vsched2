@@ -37,4 +37,11 @@ fn main() {
     config.features = vec!["vdso_only".to_owned()];
     config.log = true;
     build_vdso(&config);
+    // VD-03 审核：生成 API 也是独立包；沿用源码锁定的 spin，避免重新解析已撤回版本。
+    // 只写测试输出目录，不改变调用者的依赖；供 --vdso 后的 API 编译检查使用。
+    fs::copy(
+        source.join("Cargo.lock"),
+        out_dir.join("libvsched2/Cargo.lock"),
+    )
+    .expect("复制生成 API 的依赖锁文件失败");
 }

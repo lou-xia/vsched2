@@ -12,7 +12,7 @@ applies_to:
 
 # 调度模块重构计划
 
-> 当前处于阶段 C：A/B 和 C0 评审已完成；C1～C4 已提交库内修改及验证记录，本轮补齐 C5 库内代码并通过最小验证，待用户审核。Q-076 的库内访问已收敛，OS 适配和正式关闭仍待完成。各切片的验证范围见实施记录，不等于 OS 端到端可运行。
+> 当前处于阶段 C：A/B 和 C0 评审已完成；C1～C5 已提供库内修改及验证记录，C5 的协议一致性、适用范围和接口契约仍待审核；C6 已提供 K 登记/归属/恢复的局部实现，普通 trap 仍按 Q-073 等待 C7 固定 handler 接通。Q-076 的库内访问已收敛，OS 适配和正式关闭仍待完成。各切片的验证范围见实施记录，不等于 OS 端到端可运行。
 
 ## 背景与目标
 
@@ -173,12 +173,15 @@ applies_to:
 
 ## 当前状态
 
-- 当前所在：阶段 C；C1～C4 已提供库内修改与验证，本轮补齐 C5 的接收队列/发送入口、共享等待、批处理计数及失败重投，待用户审核。31 项主机测试和四核 RISC-V 编译通过；接收搬运与进程选择仍属 C8。B 产出见 [B1](../../analysis/scheduler-refactor/b1-path-mapping.md)–[B4](../../analysis/scheduler-refactor/b4-validation.md)。
+- 当前所在：阶段 C；C1～C4 已提供库内修改与验证，C5 的接收队列/发送入口、共享等待、批处理计数及失败重投基础代码已实施，协议一致性和适用范围仍待审核。补修 UserData 参数、本地队列复用并固定 template fork 后，34 项主机测试、四核 RISC-V 编译、vDSO 导出及生成 API 编译通过；接收搬运与进程选择仍属 C8。当前未解决项统一见 [问题记录](实现过程问题记录.md)，沿用 R-001～R-020 编号，解决项移除。B 产出见 [B1](../../analysis/scheduler-refactor/b1-path-mapping.md)–[B4](../../analysis/scheduler-refactor/b4-validation.md)。
+- C6 已实现并供审核：K 只在内核私有 per-CPU 槽登记，用户 trap 不访问 U 的 TCB，TrapItem 携带 is_shadow；提供独立恢复与离栈后回收交接。39 项主机测试、四核 RISC-V 编译、vDSO 链接/新增导出检查、生成 API 编译通过。普通 trap 的 C7 门禁保留；未改 OS，未通过端到端 S2。详见 [C6 记录](c6-shadow-task.md)。
+- C6 逐图复核：核心归属/身份交接符合设计，K 保存栈与调度栈的对应关系尚不能验收；现有测试未执行 main_loop 的真实栈路径。C7 handler 之外还需 C8 选择规则才可开放完整用户 trap，见 [复核](c6-shadow-task.md#代码与流程图复核)。template 已切回合并 PR #16 的原上游固定提交 dca791d，最小验证通过；本轮未改调度代码。
 - Q-019、Q-058–Q-067、Q-069–Q-075、Q-077–Q-078 已全部关闭；Q-076 open；A 阶段 design 已标 `decided`，合入的 `task-model/design.md` 是补充材料，不属于 C 前置。
 - [C0 清单](c0-slices.md) 本轮补充了已定设计的实施/验收点，保持 C1～C10 编号；不因原计划未逐项展开而重开已关闭 Q。
 - 已关闭的相关 Q：Q-007、Q-018、Q-019、Q-048、Q-049、Q-050、Q-051、Q-052、Q-053、Q-054、Q-055、Q-058、Q-059、Q-060、Q-061、Q-062、Q-063、Q-064、Q-065、Q-066、Q-067、Q-069、Q-070、Q-071、Q-072、Q-073、Q-074、Q-075、Q-077、Q-078。
 - 延期 Q：Q-028、Q-047；不阻塞 B 或 C，但 Q-047 会影响删除事件源后的初始化合并。
-- 实施记录：[C1](c1-irq.md)、[C2](c2-task-interface.md)、[C3](c3-ready-queue.md)、[C4](c4-per-cpu-stacks.md)、[C5](c5-receive-queue.md)；跨阶段检查统一见 [实现过程问题记录](实现过程问题记录.md)。实际换栈/所有权时序仍在 C8，C4 只落实池/锁隔离及私有化；C5 队列尚未接入 C8 的搬运/进程选择。
+- 实施记录：[C1](c1-irq.md)、[C2](c2-task-interface.md)、[C3](c3-ready-queue.md)、[C4](c4-per-cpu-stacks.md)、[C5](c5-receive-queue.md)、[C1～C5 已定问题修正](c1-c5-followups.md)；跨阶段检查统一见 [实现过程问题记录](实现过程问题记录.md)。实际换栈/所有权时序仍在 C8，C4 只落实池/锁隔离及私有化；C5 队列尚未接入 C8 的搬运/进程选择。
+- C6 的接口、数据结构、注释编号和验证边界见 [c6-shadow-task.md](c6-shadow-task.md)；其余调度入口的统一栈交接仍在 C8/R-002。
 
 ## OS 适配（独立工作流）
 

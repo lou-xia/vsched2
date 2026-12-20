@@ -94,14 +94,21 @@ impl BlockQueues {
 
     /// 归还队列号。
     ///
-    /// 要求队列为空（即没有任务阻塞在该队列上），否则返回`false`且不归还。
+    /// 要求调用方已停止旧队列的使用并等待在途 block/wake/free 完成；队列仍有等待者时拒绝。
+    /// 成功时清除缓存通知和永久放行状态，下次分配不会继承旧端点的通知。
     pub(crate) fn free(&self, id: u32) -> bool {
         let Some(queue) = self.get(id) else {
             return false;
         };
-        if !queue.is_empty() {
+        // R-009 审核：检查空队列与清通知必须使用同一把状态锁；不能只清分配位，
+        // 否则下一任使用者会消费旧通知或永久跳过阻塞。依据本模块生命周期约定、C0 C10。
+        let mut inner = queue.state.lock();
+        if !inner.tasks.is_empty() || self.allocated.load(Ordering::Acquire) & (1u64 << id) == 0 {
             return false;
         }
+        inner.notifications = 0;
+        // R-009 审核：重置完成后才允许 alloc 领取槽；新使用者的队列操作也会获取状态锁。
+        // 本检查不撤销别人已经取得的旧引用/id，调用方的停用与在途排空前提仍不可省略。
         self.allocated.fetch_and(!(1u64 << id), Ordering::AcqRel);
         true
     }

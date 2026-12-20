@@ -17,6 +17,8 @@ use crate::{block_and_wake::block_queue::BlockQueues, interface::*, task_state::
 std::thread_local! {
     // C2-11 审核：断言持锁的是当前测试线程，不仅检查“有别的线程拿着锁”。
     static HELD: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
+    // R-003 审核：只记录本测试线程的参数，不制造用户映射，不与其它 mock 的 per-CPU 状态耦合。
+    static USER_DATA_CALLS: RefCell<Vec<(usize, usize, Option<usize>)>> = const { RefCell::new(Vec::new()) };
 }
 static INIT: Once = Once::new();
 
@@ -24,11 +26,17 @@ static INIT: Once = Once::new();
 #[path = "c3-queue-tests.rs"]
 mod c3_tests;
 
+// C6-09 审核：K 测试沿用同一套 Task/TrapInfo vtable，不重复初始化全局 mock。
+#[path = "c6-shadow-tests.rs"]
+mod c6_tests;
+
 struct MockTask {
     locked: AtomicBool,
     state: AtomicU8,
     action: AtomicU64,
     kind: ContextType,
+    // C6-09 审核：支持验证非内核 K 登记被拒绝；旧测试默认仍为内核任务。
+    kernel: AtomicBool,
     // C3-06 审核：复用 C2 TCB mock，只增加只读优先级以覆盖新就绪队列。
     priority: isize,
     pid: AtomicUsize,
@@ -50,6 +58,7 @@ impl MockTask {
             state: AtomicU8::new(TaskState::Running as u8),
             action: AtomicU64::new(SchedAction::JustBlock.into()),
             kind,
+            kernel: AtomicBool::new(true),
             priority,
             pid: AtomicUsize::new(0),
             irq: AtomicUsize::new(0),
@@ -126,7 +135,7 @@ impl Task for MockTask {
         self.kind
     }
     fn is_kernel(&self) -> bool {
-        true
+        self.kernel.load(Ordering::Relaxed)
     }
     fn pid(&self) -> usize {
         self.pid.load(Ordering::Relaxed)
@@ -201,6 +210,23 @@ impl TrapInfo for MockTrap {
     }
 }
 
+// R-003 审核：复用现有 vtable 测试框架；返回原地址仅供透传测试，不能代表真实跨域翻译。
+struct MockUserData;
+impl UserData for MockUserData {
+    fn get_user_data(pos: usize, len: usize, vspace: Option<*mut ()>) -> *mut () {
+        USER_DATA_CALLS.with(|calls| {
+            calls
+                .borrow_mut()
+                .push((pos, len, vspace.map(|ptr| ptr as usize)));
+        });
+        pos as *mut ()
+    }
+
+    fn get_user_addr(pos: usize, _: usize, _: Option<*mut ()>) -> *mut () {
+        pos as *mut ()
+    }
+}
+
 fn init() {
     INIT.call_once(|| {
         // C2-11 审核：注册全量目标签名，参数顺序还由 vDSO 生成物检查复核。
@@ -231,6 +257,42 @@ fn init() {
             MockTrap::handle as *const () as usize,
             MockTrap::dealloc as *const () as usize,
             MockTrap::new_handler as *const () as usize,
+        );
+        // R-003 审核：只初始化一次，参数顺序与 UserData 原有接口一致。
+        init_vtable_UserData(
+            MockUserData::get_user_data as *const () as usize,
+            MockUserData::get_user_addr as *const () as usize,
+        );
+    });
+}
+
+#[test]
+fn r003_user_data_preserves_current_and_explicit_vspace() {
+    init();
+    let data = 0x1234_usize;
+    let mut address_space = 0_u8;
+    let vspace = (&mut address_space as *mut u8).cast::<()>();
+    USER_DATA_CALLS.with(|calls| calls.borrow_mut().clear());
+    // R-003 审核：未初始化 SMP/CURRENT_VSPACE 也可透传 None，不再读取 pid 来伪造指针。
+    for target in [None, Some(vspace)] {
+        let result = unsafe { crate::current::get_user_data(&data, target) };
+        assert!(core::ptr::eq(result, &data));
+    }
+    USER_DATA_CALLS.with(|calls| {
+        assert_eq!(
+            *calls.borrow(),
+            [
+                (
+                    &data as *const usize as usize,
+                    core::mem::size_of::<usize>(),
+                    None
+                ),
+                (
+                    &data as *const usize as usize,
+                    core::mem::size_of::<usize>(),
+                    Some(vspace as usize)
+                ),
+            ]
         );
     });
 }
@@ -480,6 +542,49 @@ fn c2_full_and_targeted_block_queue() {
         }),
         BLOCK_QUEUE_SIZE - 1
     );
+    assert!(queues.free(id));
+}
+
+#[test]
+fn r009_reallocated_queue_does_not_inherit_notifications_or_permanent_release() {
+    init();
+    for permanent in [false, true] {
+        let queues = BlockQueues::new();
+        let id = queues.alloc().unwrap();
+        let queue = queues.get(id).unwrap();
+        // R-009 审核：分别留下缓存通知和永久放行，旧 free 会把二者带给下一任使用者。
+        if permanent {
+            assert_eq!(queue.notify_all(true, |_| panic!("unexpected waiter")), 0);
+        } else {
+            assert!(queue.unpark_one().is_none());
+            assert!(queue.unpark_one().is_none());
+        }
+        assert!(queues.free(id));
+        assert!(!queues.free(id));
+        assert_eq!(queues.alloc(), Some(id));
+        let task = MockTask::new(ContextType::Thread).task();
+        assert!(queues.block_or_resume(id, task, &TaskStateGuard::new(task)));
+        assert_eq!(queues.get(id).unwrap().len(), 1);
+        assert!(queues.get(id).unwrap().unpark_task(task));
+        assert!(TaskStateGuard::new(task).notify());
+        assert!(queues.free(id));
+    }
+}
+
+#[test]
+fn r009_free_rejects_live_waiters_and_invalid_ids() {
+    init();
+    let queues = BlockQueues::new();
+    assert!(!queues.free(u32::MAX));
+    let id = queues.alloc().unwrap();
+    let task = MockTask::new(ContextType::Thread).task();
+    assert!(queues.block_or_resume(id, task, &TaskStateGuard::new(task)));
+    // R-009 审核：失败不能重置仍有等待者的通知数，否则下一次 wake 会丢失队列关系。
+    assert!(!queues.free(id));
+    let queue = queues.get(id).unwrap();
+    assert_eq!(queue.len(), 1);
+    assert!(core::ptr::eq(queue.unpark_one().unwrap(), task));
+    assert!(TaskStateGuard::new(task).notify());
     assert!(queues.free(id));
 }
 

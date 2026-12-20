@@ -211,7 +211,8 @@ macro_rules! set_user_pre_stack {
 
 global_asm!(
     r#"
-    .globl raw_trap_entry, raw_thread_entry, raw_run_task, raw_kschedule
+    # C6-07：增加独立 K 恢复入口，选择分支由 C8 接入，不复用 raw_run_task。
+    .globl raw_trap_entry, raw_thread_entry, raw_run_task, raw_kschedule, raw_run_shadow_task
 
     # 调度循环中使用的寄存器（均为callee-saved）及其含义：
     # - s1: 代表当前特权级，1为用户态，0为内核态。
@@ -228,11 +229,13 @@ global_asm!(
     # - a1: 代表（trap后的）当前特权级，1为用户态，0为内核态。
     raw_trap_entry:
         mv s1, a1
+        # C6-05：已切到空的 trap 调度栈；不能沿用被中断用户寄存器中的 s2。
+        li s2, 0
         # `trap_entry`为`schedule_loop.rs`中的rust函数。
         # 参数：
         # - a0: trap类型，与os传入的参数格式相同。
         # - a1: 代表当前特权级，1为用户态，0为内核态。
-        # - a2: 旧的 sscratch 值（预保存栈基址），供栈回收使用。
+        # C6-05：OS 在此入口前保留 trap 前域并把现场保存到 K/当前内核任务；不传 a2。
         # 返回值：
         # - a0: 下一步的跳转目标
         #   - 1: kschedule
@@ -342,6 +345,12 @@ global_asm!(
         li a1, 1
         beq s1, a1, raw_uschedule
         # 不可达
+        .word 0x00000000
+
+    # C6-07：C8 Ready 分支先设置 CURRENT_TASK=K，传本循环的栈状态，不得直接 run_task(K)。
+    raw_run_shadow_task:
+        mv a0, s2
+        call run_shadow_task
         .word 0x00000000
 
     raw_krun_utask:

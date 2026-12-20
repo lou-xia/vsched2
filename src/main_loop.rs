@@ -53,8 +53,9 @@ use vdso_helper::{
 /// - 1: `kschedule`
 /// - 2: `uschedule`
 /// - 3: `utok_schedule`
-#[no_mangle]
-pub extern "C" fn trap_entry(trap_type: usize, privilege: usize) -> usize {
+// C6-06 审核：旧入口包含跨域 Task 调用与 push_prev_task，禁用保留供 C8 审核，不混用 K。
+#[cfg(any())]
+pub extern "C" fn legacy_trap_entry(trap_type: usize, privilege: usize) -> usize {
     // C3-05 审核：按 Q-073，中间态没有有效 handler；在改栈、任务状态或入队前拒绝普通 trap。
     // 参数 2 的主动 into_kernel 路径暂沿用；C6/C7 接入 K/登记 handler 后移除此限制。
     assert_eq!(trap_type, 2, "trap processing requires the C6/C7 paths");
@@ -232,6 +233,132 @@ pub extern "C" fn trap_entry(trap_type: usize, privilege: usize) -> usize {
         2 => 3,
         _ => unreachable!("unknown trap type: {trap_type}"),
     }
+}
+
+/// C6-05：OS 已按 trap 前域保存上下文后进入；本轮不支持用户态中断。
+/// 普通 trap 等 C7 固定 handler 后接通；参数 2 不保存 K、不修改用户任务状态。
+#[no_mangle]
+pub extern "C" fn trap_entry(trap_type: usize, privilege: usize) -> usize {
+    // C6-06 审核：Q-073 的中间态保护，在任何栈/状态/队列操作前拒绝未接通路径。
+    assert_eq!(privilege, 0, "user-level interrupts are not supported");
+    assert!(trap_type <= 2, "unknown trap type");
+    assert_eq!(
+        trap_type, 2,
+        "ordinary trap execution requires the C7 registered handler path"
+    );
+    assert_disable_irq("trap_entry");
+    let cpu = SMPVirtImpl::cpu_id();
+    // C6-05 审核：先保留 trap 前域，不能先 store(true) 再把用户 trap 错当内核 trap。
+    // OS 若用 sstatus.SPP 分类，也必须保留与该现场一致的 IN_KERNEL 到本次分支。
+    let was_in_kernel = get_vvar_data!(IN_KERNEL)[cpu].load(Ordering::Acquire);
+    prepare_trap_stack(cpu, !was_in_kernel);
+    if trap_type == 2 {
+        get_vvar_data!(IN_KERNEL)[cpu].store(true, Ordering::Release);
+        return 1; // Q-059：直接 kschedule，不再返回旧 utok_schedule 分支。
+    }
+
+    let (task, is_shadow) = if !was_in_kernel {
+        // C6-05 审核：CURRENT_TASK 可能是用户调度器保存/恢复中的身份，只保存原始值。
+        let user = get_vvar_data!(CURRENT_TASK)[cpu].load(Ordering::Acquire);
+        let pid = get_vvar_data!(CURRENT_VSPACE)[cpu].load(Ordering::Acquire);
+        let task = current::SHADOW_TASKS.begin(cpu, user, pid);
+        set_current_task(task);
+        (task, true)
+    } else {
+        (get_current_task(), false)
+    };
+    get_vvar_data!(IN_KERNEL)[cpu].store(true, Ordering::Release);
+    get_vvar_data!(IS_SLEEPING)[cpu].store(false, Ordering::Release);
+    TRAP_WAIT_QUEUES[cpu].submit_saved(task, is_shadow, trap_type == 1, |ready| {
+        // C6-06 审核：仅普通内核外部中断直入就绪队列；K 不进该闭包，也不改 U。
+        // idle 特例在 C9 接入；当前普通 trap 入口仍整体受 C7 门禁保护。
+        get_kernel_scheduler()
+            .push_task(ready)
+            .expect("kernel ready queue is full");
+    });
+    // C6-06 审核：C7 在此接入固定 handler 唤醒；当前没有该运行路径，不提前放开门禁。
+    1
+}
+
+// C6-05 审核：进入时 OS 已切预保存栈；旧内核任务栈须已交给保存上下文，不能在此回收。
+fn prepare_trap_stack(cpu: usize, from_user: bool) {
+    let mut stacks = KERNEL_STACKS[cpu].lock();
+    // C6-08 审核：从用户再入时，上一轮 K 恢复所用内核栈已随 sret 离开；
+    // 内核任务被打断则必须先由 OS 把其栈交给保存现场，不能据此回收该任务栈。
+    let returned_stack = if from_user {
+        stacks.current_stack.take()
+    } else {
+        assert!(
+            stacks.current_stack.is_none(),
+            "OS must detach the saved kernel stack before trap_entry"
+        );
+        None
+    };
+    let next = stacks.alloc_stack();
+    let base = next.base();
+    let active = stacks
+        .set_trap_stack(next)
+        .expect("trap stack is not initialized");
+    if let Some(stack) = returned_stack {
+        assert_ne!(
+            stack as *mut StackVirtImpl, active as *mut StackVirtImpl,
+            "returned K stack aliases the active trap stack"
+        );
+        stacks.dealloc_stack(stack);
+    }
+    assert!(stacks.set_current_stack(active).is_none());
+    set_pre_stack!(base);
+    // C6-08 审核：现在已在下一次预保存栈，之前 sret 时尚活动的空栈才真正不活动。
+    let retired = current::SHADOW_TASKS.take_retired_stack(cpu);
+    if !retired.is_null() {
+        stacks.dealloc_stack(unsafe { StackVirtImpl::from_mut(retired) });
+    }
+}
+
+/// C6-07：C8 在 K Ready 分支完成选择后调用；不走普通 Task 的入队/Running 路径。
+#[no_mangle]
+pub extern "C" fn run_shadow_task(stack_status: usize) -> ! {
+    assert_disable_irq("run_shadow_task");
+    assert!(stack_status <= 1, "invalid scheduler stack status");
+    let cpu = SMPVirtImpl::cpu_id();
+    let ptr = current::SHADOW_TASKS.get(cpu);
+    assert!(!ptr.is_null(), "shadow task is not registered");
+    assert_eq!(
+        get_vvar_data!(CURRENT_TASK)[cpu].load(Ordering::Acquire),
+        ptr
+    );
+    let task = unsafe { TaskVirtImpl::from_ptr(ptr) };
+    assert_eq!(TaskStateGuard::new(task).state(), TaskState::Ready);
+    // C6-07 审核：目标设计将此操作放在 kschedule Ready 分支；C8 前在独立入口再检查/切换。
+    // switch_vspace 是按 pid 幂等的；最终恢复方法不负责切换，也不能改成 into_user_context。
+    switch_vspace(task.pid());
+    let saved_stack = task.thread_stack();
+    assert!(!saved_stack.is_null(), "K has no saved kernel stack");
+    {
+        let mut stacks = KERNEL_STACKS[cpu].lock();
+        if let Some(old) = stacks.current_stack.take() {
+            let old_ptr = old as *mut StackVirtImpl as *mut ();
+            // C6-08 审核：本函数仍在 old 上执行；先挂起回收，不能立即放入可分配池。
+            assert_eq!(
+                stack_status, 0,
+                "nonempty scheduler stack must already belong to its context"
+            );
+            assert_ne!(
+                old_ptr, saved_stack,
+                "K stack must not alias active scheduler stack"
+            );
+            current::SHADOW_TASKS.retire_stack(cpu, old_ptr);
+        }
+        stacks.current_stack = Some(unsafe { StackVirtImpl::from_mut(saved_stack) });
+    }
+    let task = current::SHADOW_TASKS.resume(
+        cpu,
+        &get_vvar_data!(CURRENT_TASK)[cpu],
+        &get_vvar_data!(IN_KERNEL)[cpu],
+    );
+    // C6-07 审核：状态锁/栈池锁均已释放，IRQ 仍关闭；sret 恢复用户 sp 和中断状态。
+    task.restore_trap_context();
+    unreachable!("shadow trap restore returned");
 }
 
 // C2-04 审核：from_task 仅接收本域内核 Trap 现场；用户 trap/K 的正确入口由 C6 提供。

@@ -101,6 +101,11 @@ pub(crate) static KERNEL_SCHEDULER: AtomicPtr<Scheduler> = AtomicPtr::new(core::
 pub(crate) static KERNEL_STACKS: [LazyInit<SpinMutex<StackHandler>>; CPU_NUM] =
     [const { LazyInit::new() }; CPU_NUM];
 
+// C6-03 审核：Q-058/Q-072；仅内核映射初始化，不进入 vvar_data!，用户副本始终为空。
+#[cfg(any(feature = "vdso_only", test))]
+pub(crate) static SHADOW_TASKS: crate::shadow::ShadowTasks<CPU_NUM> =
+    crate::shadow::ShadowTasks::new();
+
 // C4-02 审核：旧路由在 C8 前仍有降级分支；空指针应明确拒绝，不能构造无效引用。
 pub(crate) fn get_kernel_scheduler() -> &'static Scheduler {
     let ptr = KERNEL_SCHEDULER.load(Ordering::Acquire);
@@ -164,13 +169,9 @@ pub(crate) unsafe fn get_user_data<T>(data: &T, vspace: Option<*mut ()>) -> &T {
     let kernel_addr = data as *const T as usize;
     let len = core::mem::size_of::<T>();
 
-    let vspace = vspace.or_else(|| {
-        Some(
-            get_vvar_data!(CURRENT_VSPACE)[SMPVirtImpl::cpu_id()].load(Ordering::Acquire)
-                as *mut (),
-        )
-    });
-    assert!(vspace.is_some());
+    // R-003 审核：按 interface.rs 的 UserData 契约原样传递目标；None 表示当前地址空间，
+    // Some 必须是调用方提供的真实 vspace 对象，不能把 CURRENT_VSPACE 的 pid 伪装成指针。
+    // 初始化调用点已有 Some(vspace)，旧循环中的 None 保持当前地址空间语义；不改接口/映射策略。
     let user_ptr = UserDataVirtImpl::get_user_data(kernel_addr, len, vspace);
     assert!(
         !user_ptr.is_null(),

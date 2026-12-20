@@ -462,6 +462,35 @@ pub extern "C" fn current_vspace() -> usize {
     get_vvar_data!(CURRENT_VSPACE)[SMPVirtImpl::cpu_id()].load(Ordering::Acquire)
 }
 
+/// C6-01：OS 为每个 CPU 创建 K 后登记，重复/非法登记返回 false。
+/// 仅用于内核映射；须在首个用户 trap 前完成，SMP/Irq 和内核初始化须已完成。
+/// task 必须为有效、未入队、无并发使用的内核 Trap 容器，并保活到 CPU 下线。
+/// 不能用本接口检测任意指针的真实性；第一次登记将逻辑空闲状态初始化为 Running。
+#[cfg(feature = "vdso_only")]
+#[unsafe(no_mangle)]
+pub extern "C" fn register_shadow_task(cpu_id: usize, task: *mut ()) -> bool {
+    // C6-01 审核：私有内核初始化标记拦住用户映射，不能先解引用 task 再判断所在域。
+    if KERNEL_SCHEDULER.load(Ordering::Acquire).is_null() {
+        return false;
+    }
+    let _irq = IrqGuard::new();
+    crate::current::SHADOW_TASKS.register(cpu_id, task)
+}
+
+/// C6-02：OS trap 入口读取本 CPU 的 K，未登记/非内核映射返回空。
+/// 只读，不修改 CURRENT_TASK、IN_KERNEL 或 K；调用方先保存必要寄存器并保持关中断。
+/// 用户陷入内核时应保存到此 K，不得通过内核 Task vtable 访问 CURRENT_TASK 中的用户指针。
+#[cfg(feature = "vdso_only")]
+#[unsafe(no_mangle)]
+pub extern "C" fn current_shadow_task() -> *mut () {
+    // C6-02 审核：不经 VVAR 发布指针，IrqGuard 原样恢复原来的关中断状态。
+    if KERNEL_SCHEDULER.load(Ordering::Acquire).is_null() {
+        return core::ptr::null_mut();
+    }
+    let _irq = IrqGuard::new();
+    crate::current::SHADOW_TASKS.get(SMPVirtImpl::cpu_id())
+}
+
 /// C3-05 审核：仅保留旧导出签名；Q-073 规定 C3～C6 不支持此执行路径。
 /// C7 将接入固定 CPU 的 handler；当前调用会明确报错，也不解引用旧 scheduler 参数。
 #[cfg(feature = "vdso_only")]
@@ -785,6 +814,8 @@ pub extern "C" fn alloc_block_queue() -> u32 {
 /// 归还一个阻塞队列号，返回是否成功。
 ///
 /// 要求该队列上没有阻塞的任务，否则返回`false`且不归还。
+/// R-009 审核：调用方须先停止旧使用者、等待在途 block/wake/free 结束并撤销旧 id/引用；
+/// 成功释放同时清除缓存通知与永久放行。这里只落实既有回收前提，不提供并发强制注销。
 #[cfg(feature = "vdso_only")]
 #[unsafe(no_mangle)]
 pub extern "C" fn free_block_queue(id: u32) -> bool {

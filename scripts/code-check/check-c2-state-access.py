@@ -36,10 +36,12 @@ for signature in [
     "fn set_wake_data(&self, data: u64);",
     # C2-13 审核：签名审计跟随新增 is_shadow，仍复用原审计脚本。
     "fn handle(&self, task: Option<*const ()>, is_shadow: bool) -> isize;",
-    "fn new_handler(scheduler: *const ()) -> *const ();",
 ]:
     if signature not in interface:
         errors.append(f"missing C2 signature: {signature}")
+# C7-08 审核：接口已删除动态工厂，不能再把旧签名存在当作通过条件。
+if re.search(r"\bfn new_handler\s*\(", interface):
+    errors.append("obsolete TrapInfo::new_handler remains")
 for error in errors:
     print(error)
 print(f"C2 static access audit: {len(errors)} problem(s)")

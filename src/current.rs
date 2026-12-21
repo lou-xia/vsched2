@@ -33,12 +33,8 @@ vvar_data! {
     ///
     /// 虽然该变量跨地址空间共享，但当前任务相关的方法只会在任务所在的地址空间（可能为用户态或内核态）中调用。
     CURRENT_TASK: [AtomicPtr<()>; CPU_NUM],
-    /// 每个CPU初始化时由`TrapInfo::new_handler`创建的专用任务，仅在调度器
-    /// 没有可运行任务时作为上下文容器，用于储存中断上下文，不进入普通就绪队列。
-    ///
-    /// 使用`init_task`作为等待上下文会使其栈和上下文被WFI唤醒流程覆盖，
-    /// 因此这里使用专用任务；`new_handler`的参数传入空指针，若该任务意外
-    /// 被调度运行，会因`trap_handler`收到空指针而快速定位问题。
+    /// C7-02 审核：旧等待槽暂留给 C9 清理，现已不创建对象，不是 trap handler。
+    /// C9 登记 idle 前旧 WFI 路径明确拒绝，不允许使用空指针构造任务。
     SCHEDULER_WAIT_CONTEXT: [AtomicPtr<()>; CPU_NUM],
     /// 指示每个核心是否将要或正在休眠，实现为perCPU的共享数据。
     ///
@@ -105,6 +101,11 @@ pub(crate) static KERNEL_STACKS: [LazyInit<SpinMutex<StackHandler>>; CPU_NUM] =
 #[cfg(any(feature = "vdso_only", test))]
 pub(crate) static SHADOW_TASKS: crate::shadow::ShadowTasks<CPU_NUM> =
     crate::shadow::ShadowTasks::new();
+
+// C7-01 审核：Q-070；每 CPU 一项的内核私有登记，不向 VVAR 发布 handler 指针。
+#[cfg(any(feature = "vdso_only", test))]
+pub(crate) static TRAP_HANDLERS: crate::trap_handler::TrapHandlers<CPU_NUM> =
+    crate::trap_handler::TrapHandlers::new();
 
 // C4-02 审核：旧路由在 C8 前仍有降级分支；空指针应明确拒绝，不能构造无效引用。
 pub(crate) fn get_kernel_scheduler() -> &'static Scheduler {

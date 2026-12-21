@@ -236,18 +236,25 @@ pub extern "C" fn legacy_trap_entry(trap_type: usize, privilege: usize) -> usize
 }
 
 /// C6-05：OS 已按 trap 前域保存上下文后进入；本轮不支持用户态中断。
-/// 普通 trap 等 C7 固定 handler 后接通；参数 2 不保存 K、不修改用户任务状态。
+/// C7 已接线 handler；普通 trap 仍待 C8 选择规则及 R-002 栈交接，参数 2 不修改 U。
 #[no_mangle]
 pub extern "C" fn trap_entry(trap_type: usize, privilege: usize) -> usize {
-    // C6-06 审核：Q-073 的中间态保护，在任何栈/状态/队列操作前拒绝未接通路径。
+    // C7-07 审核：handler 不足以开放完整 trap；C8/R-002 未闭合前继续无副作用拒绝。
     assert_eq!(privilege, 0, "user-level interrupts are not supported");
     assert!(trap_type <= 2, "unknown trap type");
     assert_eq!(
         trap_type, 2,
-        "ordinary trap execution requires the C7 registered handler path"
+        "ordinary trap execution requires C8 selection and the R-002 stack handoff"
     );
     assert_disable_irq("trap_entry");
     let cpu = SMPVirtImpl::cpu_id();
+    // C7-07 审核：普通 trap 不能在缺失 handler 时先改任务/栈；参数 2 不依赖 handler。
+    if trap_type != 2 {
+        assert!(
+            !current::TRAP_HANDLERS.get(cpu).is_null(),
+            "trap handler is not registered for this CPU"
+        );
+    }
     // C6-05 审核：先保留 trap 前域，不能先 store(true) 再把用户 trap 错当内核 trap。
     // OS 若用 sstatus.SPP 分类，也必须保留与该现场一致的 IN_KERNEL 到本次分支。
     let was_in_kernel = get_vvar_data!(IN_KERNEL)[cpu].load(Ordering::Acquire);
@@ -271,12 +278,21 @@ pub extern "C" fn trap_entry(trap_type: usize, privilege: usize) -> usize {
     get_vvar_data!(IS_SLEEPING)[cpu].store(false, Ordering::Release);
     TRAP_WAIT_QUEUES[cpu].submit_saved(task, is_shadow, trap_type == 1, |ready| {
         // C6-06 审核：仅普通内核外部中断直入就绪队列；K 不进该闭包，也不改 U。
-        // idle 特例在 C9 接入；当前普通 trap 入口仍整体受 C7 门禁保护。
+        // C7-07 审核：idle 特例在 C9 接入；当前普通 trap 仍受 C8/R-002 门禁保护。
         get_kernel_scheduler()
             .push_task(ready)
             .expect("kernel ready queue is full");
     });
-    // C6-06 审核：C7 在此接入固定 handler 唤醒；当前没有该运行路径，不提前放开门禁。
+    // C7-07 审核：submit 已释放原任务和队列锁，才唤醒固定 handler；运行中不改其 pid。
+    current::TRAP_HANDLERS.wake(
+        cpu,
+        get_vvar_data!(CURRENT_VSPACE)[cpu].load(Ordering::Acquire),
+        |handler| {
+            get_kernel_scheduler()
+                .push_task(handler)
+                .expect("kernel ready queue is full");
+        },
+    );
     1
 }
 
@@ -536,7 +552,8 @@ fn wait_for_runnable_task(current_scheduler: &Scheduler) {
     let wait_context = get_vvar_data!(SCHEDULER_WAIT_CONTEXT)[cpu_id].load(Ordering::Acquire);
     assert!(
         !wait_context.is_null(),
-        "scheduler wait context is not initialized"
+        // C7-02 审核：动态工厂已删除；保留旧代码供 C9 对照，不允许运行旧等待路径。
+        "legacy wait context is disabled; idle registration requires C9"
     );
     set_current_task(unsafe { TaskVirtImpl::from_ptr(wait_context) });
     // 在第二次检查调度器之前发布“即将休眠”的状态。

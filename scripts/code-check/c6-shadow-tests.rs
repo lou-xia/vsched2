@@ -81,6 +81,8 @@ fn c6_user_trap_keeps_user_state_action_and_always_waits_on_k() {
             guard.set_action(SchedAction::Block(7)),
             SchedAction::Block(7)
         );
+        // C7-08 审核：释放请求不应持有任何任务状态锁；与生产 handler 的释放边界一致。
+        drop(guard);
         item.trap_info.dealloc();
     }
 }

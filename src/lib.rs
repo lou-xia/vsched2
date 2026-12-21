@@ -28,6 +28,9 @@ mod stack;
 mod shadow;
 #[cfg(any(feature = "vdso_only", test))]
 mod task_state;
+// C7-01 审核：固定 handler/完成交接供实现和同一套主机测试使用，不扩展 OS trait。
+#[cfg(any(feature = "vdso_only", test))]
+mod trap_handler;
 
 pub use api::*;
 pub use current::VvarData;

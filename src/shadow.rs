@@ -74,6 +74,15 @@ impl<const N: usize> ShadowTasks<N> {
         })
     }
 
+    // C7-04 审核：跨核完成按登记指针识别 K，不能用完成方的 cpu_id；不读取 U。
+    pub(crate) fn contains(&self, task: *const ()) -> bool {
+        !task.is_null()
+            && self
+                .slots
+                .iter()
+                .any(|slot| slot.task.load(Ordering::Acquire).cast_const() == task)
+    }
+
     // C6-05 审核：OS 已把上下文保存到 K；U 可能正在调度器中，绝不解引用/修改其状态。
     pub(crate) fn begin(&self, cpu: usize, user: *mut (), pid: usize) -> &'static TaskVirtImpl {
         assert!(

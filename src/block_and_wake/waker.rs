@@ -1,5 +1,9 @@
 //! 任务的 waker 实现，参考了[AsyncOS的实现](https://github.com/AsyncModules/async-os/blob/main/modules/taskctx/src/waker.rs)
 //! C2-12 审核：D-007 将同一唤醒路径用于线程 park；仍为非拥有型，不增加引用计数。
+//! C7-11 审核：结合 task-model I-04/cross-process-wake I-01，回调与 Task vtable 必须在合法
+//! 所属域执行；用户 Waker 不能由内核或其它进程直接调用。跨进程用户通知走接收队列，
+//! 用户到内核仍须经 OS 授权/中介（接收接口不开放 pid=0），不能跨域传递并调用这个回调。
+//! 内核任务使用共用内核实现，可在其它 CPU/vspace 中唤醒；用户跨核唤醒仍限本进程用户态。
 //!
 //! 如果阻塞后任务只可能被一个Waker唤醒，则按照任务的生命周期，会先通过Waker唤醒任务，任务才会继续执行到结束，
 //! 因此Waker指向的任务一定是有效的。

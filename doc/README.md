@@ -86,6 +86,7 @@
 | [scheduler-refactor/](analysis/scheduler-refactor/README.md) | analysis | 阶段 B：新设计 vs 现行实现的路径、接口、依赖与验证 | concluded | 保留在 `analysis/` 作为证据 |
 | [C1～C5 已定问题修正](plans/0003-scheduler-refactor/c1-c5-followups.md) | plan 实施记录 | UserData 参数、本地阻塞队列复用和 template 依赖固定 | active | 随 0003 计划维护；不改正式设计 |
 | [C6 影子任务与 trap 入口](plans/0003-scheduler-refactor/c6-shadow-task.md) | plan 实施记录 | K 私有登记、trap 归属、身份及栈交接、独立恢复入口 | active | 局部实现；handler/选择/OS 联调仍属 C7/C8 及 OS |
+| [C7 固定 handler 与 trap 完成](plans/0003-scheduler-refactor/c7-trap-handler.md) | plan 实施记录 | 固定 handler 登记/等待、请求消费、K/普通任务完成发布及三项 TrapInfo ABI | active | 库内实现和生成物验证；普通 trap 仍待 C8/栈修复及 OS 联调 |
 | [async-os 适配分析](../../async-os/docs/analysis/os-adaptation/README.md) | analysis | async-os 现状、OS 侧改动与测试计划（与 vsched2 分析分开） | draft | 位于 async-os 仓；后续另立 OS 适配计划 |
 | [重构后设计图/](draft/重构后设计图/) | design 素材 | 项目结构图；调度循环图已移至 [design/scheduling-loop/](design/scheduling-loop/) | draft | 项目结构图后续迁入 `design/` |
 | [调度器可重入设计文档](draft/可重入分析/调度器可重入设计文档.md) | analysis | 可重入问题、共享数据、时点分析 | draft | 目标→`design/reentrancy.md` + `design/kernel-shadow-task.md`；分析→`analysis/reentrancy/` |

@@ -86,6 +86,6 @@ impl TrapWaitQueue {
             guard.set_state(TaskState::Ready);
             publish_ready(task);
         }
-        // 不持状态锁调用 handler；C7 将在 submit 返回后唤醒固定 handler。
+        // C7-07 审核：submit 返回释放状态锁后，trap_entry 再唤醒固定 handler；避免双任务锁。
     }
 }

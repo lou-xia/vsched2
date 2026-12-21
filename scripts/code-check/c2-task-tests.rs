@@ -30,6 +30,10 @@ mod c3_tests;
 #[path = "c6-shadow-tests.rs"]
 mod c6_tests;
 
+// C7-08 审核：沿用已注册的 Task/TrapInfo vtable，测试实际 handler/完成辅助函数。
+#[path = "c7-trap-tests.rs"]
+mod c7_tests;
+
 struct MockTask {
     locked: AtomicBool,
     state: AtomicU8,
@@ -199,15 +203,17 @@ impl TrapInfo for MockTrap {
         }))
     }
     fn handle(&self, _: Option<*const ()>, is_shadow: bool) -> isize {
+        // C7-08 审核：业务处理不得携带任何 TaskStateGuard，不只是目标任务的锁。
+        HELD.with(|held| assert!(held.borrow().is_empty()));
         self.last_shadow.store(is_shadow, Ordering::Release);
         self.status
     }
     fn dealloc(&self) {
+        // C7-08 审核：释放请求也在所有任务状态锁之外。
+        HELD.with(|held| assert!(held.borrow().is_empty()));
         assert!(!self.deallocated.swap(true, Ordering::Relaxed));
     }
-    fn new_handler(_: *const ()) -> *const () {
-        MockTask::new(ContextType::Coroutine).task().to_ptr()
-    }
+    // C7-02 审核：同步生产 trait 删除动态工厂，不保留额外的旧 vtable 槽。
 }
 
 // R-003 审核：复用现有 vtable 测试框架；返回原地址仅供透传测试，不能代表真实跨域翻译。
@@ -252,11 +258,11 @@ fn init() {
             MockTask::get_irq_state as *const () as usize,
             MockTask::dealloc as *const () as usize,
         );
+        // C7-02 审核：删除第四项动态工厂，生成的 vtable 必须同步重建。
         init_vtable_TrapInfo(
             MockTrap::from_task as *const () as usize,
             MockTrap::handle as *const () as usize,
             MockTrap::dealloc as *const () as usize,
-            MockTrap::new_handler as *const () as usize,
         );
         // R-003 审核：只初始化一次，参数顺序与 UserData 原有接口一致。
         init_vtable_UserData(
@@ -344,7 +350,7 @@ fn c2_interfaces_and_restore_signatures() {
             assert_eq!(mock.last_shadow.load(Ordering::Acquire), is_shadow);
         }
     }
-    assert!(!TrapInfoVirtImpl::new_handler(core::ptr::null()).is_null());
+    // C7-02 审核：固定 handler 不再通过 TrapInfo 构造，登记行为由 C7 用例覆盖。
 }
 
 #[test]

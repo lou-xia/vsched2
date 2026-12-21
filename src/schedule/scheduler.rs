@@ -40,6 +40,8 @@ impl Scheduler {
         self.ready_queue.lock().hightest_priority()
     }
 
+    // C7-11 审核：task-model I-03；本层只发布调用方已独占的就绪执行权，不是状态转换/去重器。
+    // 调用方持状态锁到发布完成（或新任务尚未共享），本函数不得再取任务锁造成重入/逆序。
     pub(crate) fn push_task(
         &self,
         task: &'static TaskVirtImpl,

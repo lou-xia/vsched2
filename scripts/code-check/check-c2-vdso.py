@@ -26,6 +26,10 @@ if check_c5:
 check_c6 = "--c6" in sys.argv[2:]
 if check_c6:
     exports.extend(["register_shadow_task", "current_shadow_task"])
+# C7-08 审核：校验两个新 API、handler 的导出/偏移及删除工厂后的三槽 TrapInfo ABI。
+check_c7 = "--c7" in sys.argv[2:]
+if check_c7:
+    exports.extend(["register_trap_handler", "complete_trap", "trap_handler"])
 for symbol in exports:
     match = re.search(r"\s([0-9a-f]+)\s+\d+\s+FUNC\s+GLOBAL[^\n]*\b" + symbol + r"(?:@@vdso)?\s*$", symbols, re.M)
     assert match, f"missing export: {symbol}"
@@ -50,3 +54,12 @@ if check_c6:
                       r"pub fn current_shadow_task\(\) -> \*mut \(\)"]:
         assert re.search(signature, source), signature
     print("C6 vDSO: two K API exports/wrappers and internal shadow restore symbols verified")
+if check_c7:
+    trap = source.split("pub fn init_vtable_TrapInfo<T:TrapInfo>()", 1)[1].split("pub fn ", 1)[0]
+    assert re.findall(r"T::(\w+) as usize", trap) == ["from_task", "handle", "dealloc"]
+    for signature in [r"pub fn register_trap_handler\(cpu_id: usize, task: \*mut \(\)\) -> bool",
+                      r"pub fn complete_trap\(task: \*const \(\), is_shadow: bool\) -> bool",
+                      r"pub fn trap_handler\(_reserved: \*const \(\)\)"]:
+        assert re.search(signature, source), signature
+    assert "new_handler" not in source
+    print("C7 vDSO: fixed handler/completion exports and TrapInfo 3-entry ABI verified")

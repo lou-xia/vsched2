@@ -158,19 +158,17 @@ trait_interface! {
         /// 处理trap。参数为被trap的任务。
         /// 当被trap的任务与trap处理无关时（例如外部中断），参数为None。
         /// C2-04 审核：0=成功，由 handler 唤醒；1=委派，子服务任务负责；-1=失败。
-        /// 处理不能阻塞 handler；委派所有权与执行路径在 C7 接入，依据 Q-075。
+        /// C7-06 审核：处理不能阻塞 handler；执行路径已按 Q-075 接入。
         /// C2-13 审核：is_shadow 区分 K 与普通内核任务；委派方须保留并传给完成接口。
-        /// 依据 OS 契约 Q-075/Q-078；complete_trap 的实际路径在 C7 实施。
+        /// 依据 OS 契约 Q-075/Q-078；C7-04 已提供 complete_trap 完成发布。
+        /// C7-06 审核：返回后模块会释放本 TrapInfo；委派须先移走/复制子任务数据，
+        /// 子任务不得继续借用 self。子任务可提前完成，dealloc 不得再访问完成目标。
         fn handle(&self, task: Option<*const ()>, is_shadow: bool) -> isize;
         /// 释放trap信息。
         ///
         /// 在调度模块中，每个由`from_task`创建的`TrapInfo`实例都必须调用一次`dealloc`进行释放。
         fn dealloc(&self);
-        /// 创建一个新的trap处理任务，并返回TCB地址
-        /// （指向impl Task的指针）
-        ///
-        /// trap处理任务使用`trap_handler`作为执行的函数，且将该函数的参数传入`trap_handler`中。
-        fn new_handler(scheduler: *const ()) -> *const ();
+        // C7-02 审核：Q-070/B2 R-03 删除 new_handler；OS 创建并登记固定 handler。
     }
 }
 

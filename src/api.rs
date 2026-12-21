@@ -13,8 +13,7 @@ use crate::{
     set_pre_stack,
     stack::StackHandler,
     task_state::TaskStateGuard,
-    Irq, IrqVirtImpl, SMPVirtImpl, SchedAction, StackVirtImpl, Task, TaskVirtImpl, TrapInfo,
-    TrapInfoVirtImpl, SMP,
+    Irq, IrqVirtImpl, SMPVirtImpl, SchedAction, StackVirtImpl, Task, TaskVirtImpl, SMP,
 };
 #[cfg(feature = "vdso_only")]
 use core::sync::atomic::Ordering;
@@ -50,13 +49,9 @@ pub extern "C" fn kernel_init_main(init_stack: *mut (), init_task_ptr: *const ()
 
     // 初始化CURRENT_TASK
     get_vvar_data!(CURRENT_TASK)[cpu_id].store(init_task_ptr as *mut (), Ordering::Release);
-    // 等待上下文不使用init_task，而是创建专用任务作为上下文容器，
-    // 避免WFI唤醒流程覆盖init_task的栈和上下文。
-    // new_handler的参数传入空指针：该任务不应被调度运行，
-    // 若意外运行trap_handler会因空指针快速定位问题。
-    let wait_context = TrapInfoVirtImpl::new_handler(core::ptr::null());
-    get_vvar_data!(SCHEDULER_WAIT_CONTEXT)[cpu_id]
-        .store(wait_context as *mut (), Ordering::Release);
+    // C7-02 审核：Q-070 删除动态工厂；不再为旧 WFI 创建伪 handler。
+    // 等待槽留空，C9 登记 idle 前不能运行旧等待分支（R-007）。
+    get_vvar_data!(SCHEDULER_WAIT_CONTEXT)[cpu_id].store(core::ptr::null_mut(), Ordering::Release);
     // info!(
     //     "current task inited: {:#x}!",
     //     get_vvar_data!(CURRENT_TASK)[cpu_id].load(Ordering::Acquire) as usize
@@ -115,13 +110,8 @@ pub extern "C" fn kernel_init_secondary(init_stack: *mut (), init_task_ptr: *con
 
     // 初始化CURRENT_TASK
     get_vvar_data!(CURRENT_TASK)[cpu_id].store(init_task_ptr as *mut (), Ordering::Release);
-    // 等待上下文不使用init_task，而是创建专用任务作为上下文容器，
-    // 避免WFI唤醒流程覆盖init_task的栈和上下文。
-    // new_handler的参数传入空指针：该任务不应被调度运行，
-    // 若意外运行trap_handler会因空指针快速定位问题。
-    let wait_context = TrapInfoVirtImpl::new_handler(core::ptr::null());
-    get_vvar_data!(SCHEDULER_WAIT_CONTEXT)[cpu_id]
-        .store(wait_context as *mut (), Ordering::Release);
+    // C7-02 审核：次核同样不再创建旧等待容器，idle 留给 C9。
+    get_vvar_data!(SCHEDULER_WAIT_CONTEXT)[cpu_id].store(core::ptr::null_mut(), Ordering::Release);
 
     // 初始化IN_KERNEL
     get_vvar_data!(IN_KERNEL)[cpu_id].store(true, Ordering::Release);
@@ -301,6 +291,7 @@ pub extern "C" fn user_init(vspace: *mut ()) {
 ///
 /// task指针指向实现了`Task` trait的类型。
 /// C5-05：必须是当前调用域内有效的 Task 指针，不接受来自别的地址空间的裸指针。
+/// C7-11 审核：沿用 push_task 的唯一发布权约定；不是可对同一任务重复调用的唤醒接口。
 ///
 /// 返回值表示是否成功放入。
 #[cfg(feature = "vdso_only")]
@@ -318,6 +309,11 @@ pub extern "C" fn push_task_into_current(task: *const ()) -> bool {
 /// 可以在内核或用户态调用；只直接入当前调用域的就绪队列。
 /// C5-05：内核只接受内核 Task，用户只接受本进程用户 Task；跨域使用 wake_task_into_process。
 /// task 必须可由当前域 Task 实现访问；接口不能安全识别任意异域或悬空裸指针。
+/// C7-11 审核：task-model I-03；调用方须独占本次就绪发布权，任务为 Ready、现场已保存且
+/// 原执行流已离栈，不在任何调度队列、也未被其它 CPU 领取。新建未发布任务满足初始化例外。
+/// 已有等待任务须先按状态锁协议取得一次发布权；不得直接用本接口代替 wake/complete_trap。
+/// K/idle 不经本接口入队；成功后不得再次发布同一执行权，失败才保留重试责任。
+/// 本接口不额外获取状态锁或维护全生命周期去重；内部调用方可能已持有任务锁。
 ///
 /// task指针指向实现了`Task` trait的类型。
 ///
@@ -383,6 +379,7 @@ pub extern "C" fn push_task(task: *const ()) -> bool {
 
 /// 兼容旧符号；现在只允许内核将内核任务放入 pid=0 的内核调度器。
 /// C5-05：不再支持向任意用户进程的就绪队列直接入队，使用 wake_task_into_process。
+/// C7-11 审核：与 push_task 共用单一发布权前提；显式 pid 不赋予重复入队权。
 ///
 /// task指针指向实现了`Task` trait的类型。
 ///
@@ -491,12 +488,72 @@ pub extern "C" fn current_shadow_task() -> *mut () {
     crate::current::SHADOW_TASKS.get(SMPVirtImpl::cpu_id())
 }
 
-/// C3-05 审核：仅保留旧导出签名；Q-073 规定 C3～C6 不支持此执行路径。
-/// C7 将接入固定 CPU 的 handler；当前调用会明确报错，也不解引用旧 scheduler 参数。
+/// OS 为 cpu_id 创建一个运行 trap_handler 的内核任务后登记。
+/// C7-10 审核：可直接用同步入口创建 Thread，也可用 Future 包装该同步函数创建 Coroutine。
+/// 后者只在初次 poll 进入，等待时 resched 保存为 Thread，之后恢复原函数栈而非重复 poll。
+/// task 为有效、未入队、无并发使用的任务，初态 Ready/Blocked；保活到 CPU 下线。
+/// C7-09 审核：优先级须在 HIGHEST_PRIORITY..=LOWEST_PRIORITY 内；非法时不占登记槽。
+/// 必须在该 CPU 首次 trap 前完成登记；重复/非法登记返回 false，不支持注销。
 #[cfg(feature = "vdso_only")]
 #[unsafe(no_mangle)]
-pub extern "C" fn trap_handler(_scheduler: *const ()) {
-    panic!("trap_handler requires the C7 registered handler path");
+pub extern "C" fn register_trap_handler(cpu_id: usize, task: *mut ()) -> bool {
+    // C7-01 审核：沿用 K API 的内核映射门禁；任意裸地址真实性仍由 OS 保证。
+    if KERNEL_SCHEDULER.load(Ordering::Acquire).is_null() {
+        return false;
+    }
+    let _irq = IrqGuard::new();
+    // C7-03 审核：此时已关中断，再读一次得到“关闭”状态，首次/后续线程恢复均不打开 IRQ。
+    let disabled = IrqVirtImpl::disable();
+    crate::current::TRAP_HANDLERS.register(cpu_id, task, disabled)
+}
+
+/// 发布本次 trap 的完成结果。K 只置 Ready，普通内核任务置 Ready 并入队。
+/// 只在内核映射调用；处理方先写完结果，并保证 task 对象有效及本次完成权唯一。
+/// 调用后不得再使用该指针或重复调用；false 不能作为重试凭据。
+/// 对仍有效对象的非 Blocked/已 Exited 返回 false；不识别跨请求的迟到旧完成。
+#[cfg(feature = "vdso_only")]
+#[unsafe(no_mangle)]
+pub extern "C" fn complete_trap(task: *const (), is_shadow: bool) -> bool {
+    // C7-04 审核：状态锁发布结果；K 不入普通队列，不按完成方 CPU 选 K，也不发送 IPI。
+    if KERNEL_SCHEDULER.load(Ordering::Acquire).is_null() {
+        return false;
+    }
+    let _irq = IrqGuard::new();
+    crate::trap_handler::complete(&crate::current::SHADOW_TASKS, task, is_shadow, |ready| {
+        crate::current::get_kernel_scheduler()
+            .push_task(ready)
+            .expect("kernel ready queue is full");
+    })
+}
+
+/// 固定 trap 服务线程入口；保留指针参数 ABI，但不再传入/访问 Scheduler。
+/// OS 可传空参数；队列归属由登记的当前任务身份确定，迁移后仍消费原队列。
+/// 处理期间关中断，不切换 vspace；只在队列为空时让权等待。
+#[cfg(feature = "vdso_only")]
+#[unsafe(no_mangle)]
+pub extern "C" fn trap_handler(_reserved: *const ()) {
+    // C7-03 审核：Q-021/Q-070；不能拿当前 cpu_id 绑定队列，也不持 guard 跨 resched。
+    assert!(!KERNEL_SCHEDULER.load(Ordering::Acquire).is_null());
+    IrqVirtImpl::disable();
+    let handler = get_current_task();
+    let cpu = crate::current::TRAP_HANDLERS
+        .cpu_for(handler.to_ptr())
+        .expect("current task is not a registered trap handler");
+    let queue = &crate::current::TRAP_WAIT_QUEUES[cpu];
+    loop {
+        if let Some(item) = crate::trap_handler::next_or_wait(queue, handler) {
+            // C7-06 审核：不判断业务原因/不切 vspace；0/1/-1 和释放责任由统一消费函数处理。
+            crate::trap_handler::handle_item(item, |task, is_shadow| {
+                complete_trap(task, is_shadow)
+            });
+        } else {
+            // C7-05 审核：不重写 action，保留查空后到达的 Yield；上下文交接沿用 thread_entry。
+            handler.set_irq_state(IrqVirtImpl::disable());
+            handler.resched();
+            // 恢复后重查条件，不持任何局部 guard 跨迁移；保持 handler 专用的关中断策略。
+            IrqVirtImpl::disable();
+        }
+    }
 }
 
 /// 获取当前任务指针
@@ -561,7 +618,10 @@ pub extern "C" fn take_current_stack() -> *mut () {
 /// 每个等待周期调用一次，再由外部等待机制同步完成“登记 Waker + 重查条件”。
 /// 条件仍不满足时，线程调用 [`park_current`]，协程返回 Pending。
 /// 旧 Waker 须先注销；任务退出前须注销全部 Waker 并等待在途唤醒结束。
-/// Waker 仅用于当前地址空间，不与 block queue 或其它唤醒源混用。
+/// C7-11 审核：Waker 只在可合法访问本域 Task/vtable 的调用域使用：用户侧限本进程用户态，
+/// 内核侧使用共用的内核实现。跨核不等于跨调用域；跨进程用户通知走接收队列，
+/// 用户到内核的通知须经 OS 授权/中介，当前接收接口不开放 pid=0。
+/// 跨域不直接传递并调用这个 Waker，也不与 block queue 或其它唤醒源混用。
 #[cfg(feature = "vdso_only")]
 #[unsafe(no_mangle)]
 pub extern "C" fn current_task_waker() -> core::task::Waker {

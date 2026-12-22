@@ -33,6 +33,9 @@ mod c6_tests;
 // C7-08 审核：沿用已注册的 Task/TrapInfo vtable，测试实际 handler/完成辅助函数。
 #[path = "c7-trap-tests.rs"]
 mod c7_tests;
+// C8-12 审核：继续复用 Task/TrapInfo mock；验证循环实际调用的公共核心逻辑。
+#[path = "c8-loop-tests.rs"]
+mod c8_tests;
 
 struct MockTask {
     locked: AtomicBool,

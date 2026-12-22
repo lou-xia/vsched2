@@ -72,10 +72,10 @@ impl Scheduler {
         {
             use core::sync::atomic::Ordering;
             use vdso_helper::get_vvar_data;
-            for summary in &get_vvar_data!(PROCESS_INFO_TABLE).table[self.global_index].highest_prio
-            {
-                summary.store(priority, Ordering::Release);
-            }
+            // C8-02 审核：同一就绪队列锁内发布唯一摘要；不 store 接收摘要或他域就绪值。
+            get_vvar_data!(PROCESS_INFO_TABLE).table[self.global_index]
+                .highest_prio
+                .store(priority, Ordering::Release);
         }
         #[cfg(not(feature = "vdso_only"))]
         let _ = priority;

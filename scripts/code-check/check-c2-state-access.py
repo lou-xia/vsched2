@@ -16,6 +16,9 @@ for prefix in ["guard", "state_guard", "TaskStateGuard::new(current)",
 for prefix in ["current", "get_current_task()", "task", "task.guard", "not_guard"]:
     assert not GUARDED_RECEIVER.search(prefix), prefix
 for path in sorted((ROOT / "src").rglob("*.rs")):
+    # C8-12 审核：旧大段代码保留在非模块 legacy 中，不把未编译对照当成活代码。
+    if "legacy" in path.parts:
+        continue
     if path.name in {"interface.rs", "task_state.rs"}:
         continue
     for number, line in enumerate(path.read_text().splitlines(), 1):

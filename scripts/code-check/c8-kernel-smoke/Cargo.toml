@@ -1,0 +1,16 @@
+[package]
+name = "c8-kernel-smoke"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+vsched2 = { path = "../../..", features = ["vdso_only"] }
+
+[profile.dev]
+panic = "abort"
+opt-level = 2
+
+[profile.release]
+panic = "abort"
+opt-level = 2

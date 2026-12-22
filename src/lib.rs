@@ -18,8 +18,8 @@ pub mod interface;
 // 依据：doc/design/irq-interface.md；具体保护范围见 C1 实施记录。
 #[cfg(any(feature = "vdso_only", test))]
 mod irq;
-// C2-03 审核：内部状态锁封装供共享路径与 mock 测试使用，不增加 OS 依赖接口。
-#[cfg(feature = "vdso_only")]
+// C8-12 审核：状态/队列交接统一放回调度循环；测试编译同一实现，架构入口按 feature 隔离。
+#[cfg(any(feature = "vdso_only", test))]
 mod main_loop;
 pub mod schedule;
 mod stack;

@@ -24,10 +24,14 @@ fn c6_registration_is_private_unique_and_rejects_invalid_tasks() {
     assert!(slots.get(0).is_null());
     assert!(!slots.register(2, ptr));
     assert!(!slots.register(0, core::ptr::null_mut()));
-    assert!(!slots.register(
-        0,
-        MockTask::new(ContextType::Thread).task().to_ptr() as *mut ()
-    ));
+    // C8-09 审核：未执行的 K 创建入口无需伪造 Trap；登记后 Running 不影响普通路径。
+    let initial = ShadowTasks::<1>::new();
+    let initial_task = MockTask::new(ContextType::Thread).task();
+    assert!(initial.register(0, initial_task.to_ptr() as *mut ()));
+    assert_eq!(
+        TaskStateGuard::new(initial_task).state(),
+        TaskState::Running
+    );
     let user = MockTask::new(ContextType::Trap);
     user.kernel.store(false, Ordering::Relaxed);
     assert!(!slots.register(0, user.task().to_ptr() as *mut ()));

@@ -30,6 +30,9 @@ if check_c6:
 check_c7 = "--c7" in sys.argv[2:]
 if check_c7:
     exports.extend(["register_trap_handler", "complete_trap", "trap_handler"])
+# C8-12 审核：核对新出口和最小 OS 供应回调，不能只确认源码编译。
+if "--c8" in sys.argv[2:]:
+    exports.extend(["resume_current_thread", "raw_uschedule"])
 for symbol in exports:
     match = re.search(r"\s([0-9a-f]+)\s+\d+\s+FUNC\s+GLOBAL[^\n]*\b" + symbol + r"(?:@@vdso)?\s*$", symbols, re.M)
     assert match, f"missing export: {symbol}"
@@ -63,3 +66,12 @@ if check_c7:
         assert re.search(signature, source), signature
     assert "new_handler" not in source
     print("C7 vDSO: fixed handler/completion exports and TrapInfo 3-entry ABI verified")
+if "--c8" in sys.argv[2:]:
+    for trait, names in [("Context", ["into_kernel", "into_user"]),
+                         ("Stack", ["alloc", "dealloc", "base", "alloc_user"])]:
+        block = source.split(f"pub fn init_vtable_{trait}<T:{trait}>()", 1)[1].split("pub fn ", 1)[0]
+        assert re.findall(r"T::(\w+) as usize", block) == names, trait
+    assert not re.search(r"fn into_user_context\s*\(", source)
+    # UserStack 由生成 API 对 vsched2 的正常接口依赖提供，不在 api.rs 复制类型定义。
+    assert "T::alloc_user as usize" in source
+    print("C8 vDSO: user entry/thread resume exports, Context 2 / Stack 4 entries verified")

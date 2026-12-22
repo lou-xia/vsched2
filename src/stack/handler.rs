@@ -98,6 +98,10 @@ pub struct StackHandler {
     pub(crate) current_stack: Option<&'static mut StackVirtImpl>,
     /// 放入sscratch等寄存器中，供中断入口使用的栈
     pub(crate) trap_stack: Option<&'static mut StackVirtImpl>,
+    // C8-08 审核：内核只访问本槽标量；用户入场后才把 object 转成所属域引用。
+    pub(crate) entry_stack: Option<crate::UserStack>,
+    // C8-04 审核：活动空栈先挂在此处，实际离栈后才回收到 free_stacks。
+    retired_stack: Option<&'static mut StackVirtImpl>,
 }
 
 impl StackHandler {
@@ -107,6 +111,8 @@ impl StackHandler {
             free_stacks: FnvIndexMap::new(),
             current_stack: None,
             trap_stack: None,
+            entry_stack: None,
+            retired_stack: None,
         }
     }
 
@@ -130,7 +136,10 @@ impl StackHandler {
         if let Some((&addr, _)) = self.free_stacks.iter().next() {
             self.free_stacks.remove(&addr).unwrap()
         } else {
-            unsafe { StackVirtImpl::from_mut(StackVirtImpl::alloc()) }
+            // C8-04 审核：分配失败先拒绝，不能先对空地址构造引用再检查栈顶。
+            let ptr = StackVirtImpl::alloc();
+            assert!(!ptr.is_null(), "stack allocation failed");
+            unsafe { StackVirtImpl::from_mut(ptr) }
         }
     }
 
@@ -141,6 +150,45 @@ impl StackHandler {
             Err((_, stack)) => stack.dealloc(),
             Ok(_) => {}
         }
+    }
+
+    // C8-04 审核：只转交所有权，不立即回收；调用者须在下一次切换后执行 reap。
+    pub(crate) fn retire_current(&mut self) {
+        if let Some(stack) = self.current_stack.take() {
+            assert!(self.retired_stack.is_none(), "unreaped active stack");
+            self.retired_stack = Some(stack);
+        }
+    }
+
+    // C8-04 审核：新栈续行/线程返回/下次内核 trap 调用；不能在 retire 的同一旧栈上调用。
+    pub(crate) fn reap_retired(&mut self) {
+        if let Some(stack) = self.retired_stack.take() {
+            self.dealloc_stack(stack);
+        }
+    }
+
+    // C8-08 审核：只在目标用户域调用，核验内核传来的入口记录后接管对象。
+    pub(crate) fn adopt_entry(&mut self) {
+        let entry = self.entry_stack.take().expect("missing user entry stack");
+        assert!(entry.is_valid());
+        assert!(self.current_stack.is_none());
+        let stack = unsafe { StackVirtImpl::from_mut(entry.object as *mut ()) };
+        assert_eq!(stack.base() as usize, entry.sp, "user entry sp mismatch");
+        self.current_stack = Some(stack);
+    }
+
+    // C8-08 审核：into_kernel 为非返回入口；K 保护被中断的交接，内核只能在真正离开后复用。
+    // 借用线程栈时没有 current_stack，另取一条空栈作下次入口，不交出挂起线程的栈。
+    pub(crate) fn prepare_user_departure(&mut self) {
+        assert!(self.entry_stack.is_none());
+        let stack = self
+            .current_stack
+            .take()
+            .unwrap_or_else(|| self.alloc_stack());
+        self.entry_stack = Some(crate::UserStack {
+            object: stack as *mut _ as usize,
+            sp: stack.base() as usize,
+        });
     }
 
     pub(crate) fn set_current_stack(

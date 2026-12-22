@@ -1,10 +1,7 @@
 // 全局进程数组，及每个进程在数组中存储的信息
 
-use crate::{
-    interface::PROCESS_NUM, schedule::scheduler::Scheduler, VSpace, VSpaceVirtImpl, CPU_NUM,
-};
+use crate::{interface::PROCESS_NUM, schedule::scheduler::Scheduler, VSpace, VSpaceVirtImpl};
 use core::sync::atomic::{AtomicBool, AtomicIsize, AtomicPtr, AtomicUsize, Ordering};
-use heapless::Vec;
 
 /// 以进程号为索引的数组，存储每个进程的信息
 ///
@@ -33,7 +30,8 @@ pub(crate) struct ProcessInfo {
     /// 有效位，用于表示全局进程表中的该索引是否被占用
     pub(crate) valid: AtomicBool,
     /// 进程最高优先级，跨地址空间和特权级共享
-    pub(crate) highest_prio: [AtomicIsize; CPU_NUM],
+    // C8-02 审核：就绪摘要每进程一份；接收摘要另读，避免合并旧快照覆盖新通知。
+    pub(crate) highest_prio: AtomicIsize,
     /// 进程的地址空间
     ///
     /// 指针指向的数据结构由OS定义。可以不直接指向页表根节点，而指向内核的某个数据结构，
@@ -53,7 +51,7 @@ impl Default for ProcessInfoTable {
             table: [const {
                 ProcessInfo {
                     valid: AtomicBool::new(false),
-                    highest_prio: [const { AtomicIsize::new(isize::MAX) }; CPU_NUM],
+                    highest_prio: AtomicIsize::new(crate::LOWEST_PRIORITY + 1),
                     vspace: AtomicPtr::new(core::ptr::null_mut()),
                     scheduler: AtomicPtr::new(core::ptr::null_mut()),
                 }
@@ -101,7 +99,14 @@ impl ProcessInfoTable {
     /// 如果当前进程是最高优先级的进程之一，则返回当前进程。
     ///
     /// 若不是，则暂未规定以什么方式从所有最高优先级的进程中选择一个。
-    pub(crate) fn highest_prio_process(&self, current_process: usize, cpu_id: usize) -> usize {
+    // C8-02 审核：旧 CPU 数组扫描保留供对照，不参与编译。
+    #[cfg(any())]
+    pub(crate) fn legacy_highest_prio_process(
+        &self,
+        current_process: usize,
+        cpu_id: usize,
+    ) -> usize {
+        use heapless::Vec;
         let next_i = self.next_i.load(Ordering::Acquire);
         let start = if next_i >= PROCESS_NUM {
             next_i - PROCESS_NUM
@@ -133,5 +138,33 @@ impl ProcessInfoTable {
         } else {
             processes[0]
         }
+    }
+
+    // C8-02 审核：扫描标量摘要，不读取任何异域 Scheduler/Task；空系统返回 None。
+    pub(crate) fn highest_prio_process(
+        &self,
+        current: usize,
+        receives: &super::receive_queue::ReceiveQueues,
+    ) -> Option<(usize, isize)> {
+        let mut best = None;
+        for (pid, process) in self.table.iter().enumerate() {
+            if !process.valid.load(Ordering::Acquire) {
+                continue;
+            }
+            let priority = process
+                .highest_prio
+                .load(Ordering::Acquire)
+                .min(receives.get(pid).unwrap().hightest_priority());
+            if priority > crate::LOWEST_PRIORITY || !process.valid.load(Ordering::Acquire) {
+                continue;
+            }
+            if best.is_none_or(|(old_pid, old_priority)| {
+                priority < old_priority
+                    || (priority == old_priority && pid == current && old_pid != current)
+            }) {
+                best = Some((pid, priority));
+            }
+        }
+        best
     }
 }

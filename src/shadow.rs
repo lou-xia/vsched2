@@ -9,7 +9,7 @@ use crate::{task_state::TaskStateGuard, ContextType, Task, TaskState, TaskVirtIm
 struct ShadowSlot {
     task: AtomicPtr<()>,
     user: AtomicPtr<()>,
-    // C6-08 审核：当前 sp 尚未离开的空栈不能立即 free；到下一次 trap 再归还本核池。
+    // C8-04 审核：旧 C6 回收槽保留供后续审核；活跃路径已统一用本域 StackHandler.retired_stack。
     retired_stack: AtomicPtr<()>,
 }
 
@@ -55,7 +55,8 @@ impl<const N: usize> ShadowTasks<N> {
         }
         // C6-01 审核：调用方提供有效、未入队且无并发使用的内核对象，不能验证任意裸地址。
         let task = unsafe { TaskVirtImpl::from_ptr(ptr) };
-        if !task.is_kernel() || task.context_type() != ContextType::Trap {
+        // C8-09 审核：初始入口不被执行，登记无需伪造 Trap 现场；真正 begin 时再检查已保存的 Trap。
+        if !task.is_kernel() {
             return false;
         }
         let guard = TaskStateGuard::new(task);
@@ -86,7 +87,7 @@ impl<const N: usize> ShadowTasks<N> {
     // C6-05 审核：OS 已把上下文保存到 K；U 可能正在调度器中，绝不解引用/修改其状态。
     pub(crate) fn begin(&self, cpu: usize, user: *mut (), pid: usize) -> &'static TaskVirtImpl {
         assert!(
-            !user.is_null() && pid > 0 && pid < PROCESS_NUM,
+            pid > 0 && pid < PROCESS_NUM,
             "invalid interrupted user environment"
         );
         let ptr = self.get(cpu);
@@ -113,7 +114,7 @@ impl<const N: usize> ShadowTasks<N> {
         task
     }
 
-    // C6-07 审核：调用者已安装地址空间和 K 的栈；只在锁内消费一次 Ready，解锁后恢复。
+    // C8-09 审核：K 自带完整现场；调用者准备地址空间和合法内核恢复载体，不依赖旧预保存帧。
     pub(crate) fn resume(
         &self,
         cpu: usize,
@@ -131,7 +132,7 @@ impl<const N: usize> ShadowTasks<N> {
         let user = self.slots[cpu]
             .user
             .swap(core::ptr::null_mut(), Ordering::AcqRel);
-        assert!(!user.is_null(), "shadow trap has no interrupted identity");
+        // C8-01/09 审核：用户调度过程的 CURRENT_TASK 可为空；只恢复原始身份值。
         guard.set_state(TaskState::Running);
         current.store(user, Ordering::Release);
         // 内核仍关中断，下一条非局部恢复返回用户；不能此处调用 Irq::restore 提前开中断。

@@ -209,6 +209,7 @@ macro_rules! set_user_pre_stack {
     };
 }
 
+#[cfg(any())] // C8-05/06 审核：旧 s1/s2 调度入口保留、不参与链接。
 global_asm!(
     r#"
     # C6-07：增加独立 K 恢复入口，选择分支由 C8 接入，不复用 raw_run_task。
@@ -363,6 +364,43 @@ global_asm!(
         # 不可达
         .word 0x00000000
         
+"#
+);
+
+// C8-05 审核：非返回 naked 切栈不访问编译器旧栈帧，不把返回地址带到新栈。
+#[unsafe(naked)]
+pub(crate) unsafe extern "C" fn switch_stack(_sp: usize, _next: extern "C" fn() -> !) -> ! {
+    core::arch::naked_asm!("mv sp, a0", "mv s0, zero", "jr a1");
+}
+
+global_asm!(
+    r#"
+    # C8-06 审核：入口只跳转，不在新栈上遗留外层 Rust/C 返回帧。
+    .globl raw_trap_entry, raw_thread_entry, raw_run_task, raw_kschedule, raw_uschedule, raw_run_shadow_task
+    .type raw_trap_entry, @function
+    .type raw_thread_entry, @function
+    .type raw_run_task, @function
+    .type raw_kschedule, @function
+    .type raw_uschedule, @function
+    .type raw_run_shadow_task, @function
+    raw_trap_entry:
+        tail trap_entry
+    raw_thread_entry:
+        tail thread_entry
+    raw_run_task:
+        tail run_task
+    raw_kschedule:
+        call kschedule
+        beqz a0, raw_run_task
+        li t0, 1
+        beq a0, t0, c8_enter_user
+        tail run_shadow_task
+    c8_enter_user:
+        tail enter_user
+    raw_uschedule:
+        tail uschedule
+    raw_run_shadow_task:
+        tail run_shadow_task
 "#
 );
 

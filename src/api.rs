@@ -212,10 +212,16 @@ pub extern "C" fn process_drop(pid: usize) {
 
 // 在build_vdso中增加了暴露extern "C"函数的功能，通过以下的写法可以暴露汇编函数接口。
 // 在os中使用时，不使用同名函数，而是直接从vtable中获取函数指针，从而避免多余的跳转和函数调用接口的适配。
-// 以下函数可能有参数。接口见相应的汇编实现。
+// C8-06 审核：raw_* 是非返回汇编入口；Rust 声明用于暴露地址，不完整表达汇编传参。
+// 只有 raw_trap_entry 仍有下述专用参数；其它入口不再要求旧 s1/s2 等状态寄存器。
+// 不设置旧状态寄存器不等于取消正常 ABI：进入时仍须满足栈对齐和各架构的入口约定。
 #[cfg(feature = "vdso_only")]
 extern "C" {
-    /// `raw_trap_entry`为os发生trap、保存上下文并进行一定的解析后进入的入口。
+    /// OS 完成 trap 现场保存及入口解析后，进入内核调度循环。
+    ///
+    /// C8-06/09 审核：进入前已切到本 CPU 预保存栈；普通 trap 的完整现场独立保存到
+    /// K（来自用户态）或当前内核任务的 TCB，不依赖之后会被复用的临时保存帧。
+    /// OS 必须保留 trap 前的 IN_KERNEL，不能在本入口分支前提前覆盖成 true。
     ///
     /// os传递给调度器的参数：
     ///
@@ -224,6 +230,8 @@ extern "C" {
     ///     - 1: 外部中断
     ///     - 2: 特殊参数的系统调用，仅用于“从用户态调度器进入内核”的情况。
     /// - #2: 代表（trap后的）当前特权级，1为用户态，0为内核态。
+    ///   C8-06 审核：它不是被打断任务的原特权级；用户任务进入内核也传 0。
+    ///   当前只支持 0，1 是保留值，不表示已支持用户态中断。
     ///
     /// 不同架构下传参使用的寄存器：
     ///
@@ -232,43 +240,47 @@ extern "C" {
     /// |riscv|a0|a1|
     /// |x86|ax|bx|
     ///
-    /// 需要在关中断环境下进入
+    /// 内核硬件中断必须关闭，不持任务/队列/栈池锁；实际地址空间与 CURRENT_VSPACE 一致。
+    /// 本入口只接收已保存的现场并继续调度，不返回 OS trap 入口函数。
     pub fn raw_trap_entry() -> !;
-    /// `raw_thread_entry`为os进行线程主动让权，保存上下文后进入的入口。
+    /// OS 在线程主动让权、停车或退出时，保存上下文后进入调度循环。
     ///
-    /// 不同架构下传参使用的寄存器：
+    /// C8-04/06 审核：无参数，执行域由 IN_KERNEL 决定，不再传旧特权级/栈状态位。
+    /// 进入前已设置当前任务的 action，保存其 IRQ/Thread 上下文并交出线程栈记录；
+    /// 任务状态与入队由后续交接完成，OS 不得在仍用旧线程栈时提前发布可运行任务。
     ///
-    /// |架构|#1|#2|
-    /// |-|-|-|
-    /// |riscv|a0|a1|
-    /// |x86|ax|bx|
-    ///
-    /// 需要在关中断环境下进入
+    /// 内核侧须关硬件中断；用户侧 Irq 实现为 no-op，不意味着关闭了硬件中断。
+    /// 不持任务/队列/栈池锁。本入口不返回；任务以后由 Thread 恢复回到保存的位置。
     pub fn raw_thread_entry() -> !;
-    /// `raw_run_task`为从内核态调度器返回用户态调度器时返回的pc。
+    /// 运行已选中的本域任务，不负责保存上一任务或再次选择任务。
     ///
-    ///  从内核返回用户态时，需要设置正确的reg1和reg2寄存器。
+    /// C8-06 审核：进入前 CURRENT_TASK 指向已领取、未重复入队的 Ready 任务，
+    /// IN_KERNEL、实际地址空间和本 CPU 栈记录均与当前执行域一致；不持调度相关锁。
+    /// 内核侧中断关闭；用户侧不执行特权开关中断操作。
     ///
-    /// 从`run_task`中返回后，需要重新设置reg1和reg2寄存器，因为`run_task`使用跳板切换了栈，再从另一个函数返回。
-    /// 此时，被调用者不再能可靠地保存reg1和reg2。
-    /// `uschedule`和`krun_utask`也涉及跳板换栈，但它们在换栈后一定不会返回，因此不需重新设置s1和s2。
+    /// 旧实现用 s1/s2（x86_64 为 r12/r13，x86 为 di/si）维护特权级及栈状态，
+    /// 并要求跳板返回后重新设置这些寄存器；C8 已取消此专用约定，不再沿用旧返回链。
+    /// 仍须遵守普通 ABI，不能据此省略任务上下文保存。旧代码保留在 src/legacy/。
     ///
-    /// |架构|reg1|reg2|
-    /// |-|-|-|
-    /// |riscv|s1|s2|
-    /// |x86_64|r12|r13|
-    /// |x86_32|di|si|
-    ///
-    /// 需要在关中断环境下进入。
+    /// 本入口永不返回。Context::into_user 的新目标是 raw_uschedule，不是本入口；
+    /// 用户侧必须先搬运接收通知、选择任务，之后才能运行该任务。
     pub fn raw_run_task() -> !;
-    /// `raw_kschdule`为内核初始化时进入调度器的入口。
+    /// 内核初始化完成后，首次进入内核调度循环。
     ///
-    /// 进入时，需设置s1=0, s2=0（riscv）/r12=0, r13=0（x86_64）/di=0, si=0（x86_32）
+    /// C8-06 审核：无参数，不依赖旧专用寄存器；本 CPU 的任务/栈记录、内核调度器
+    /// 及所需 vtable 已初始化。它不负责保存当前任务；已有任务让权应走线程/协程入口。
     ///
     /// 且在x86下进入该函数需使用call，以平衡堆栈。
     ///
-    /// 需要在关中断环境下进入
+    /// 在内核关中断、不持调度相关锁时进入，永不返回。
     pub fn raw_kschedule() -> !;
+    /// Context::into_user 进入用户调度循环的目标，不是直接恢复某个用户任务。
+    ///
+    /// C8-06/08 审核：无参数；内核已切到目标地址空间，设置 CURRENT_VSPACE、
+    /// IN_KERNEL=false，并在给定用户 sp 上进入；目标 per-CPU 栈池有相应入口交接记录。
+    /// 从 uschedule 第 1 步搬运接收通知，再选本域任务；无任务则回内核，不在用户态 idle。
+    /// 不要求旧专用寄存器，也不返回 Context::into_user 的调用栈。
+    pub fn raw_uschedule() -> !;
 }
 
 /// 在内核态调用的，用户态调度器初始化接口，每个用户进程初始化一次。
@@ -650,7 +662,24 @@ pub extern "C" fn park_current() {
     );
     current.set_irq_state(state);
     current.resched();
-    IrqVirtImpl::restore(current.get_irq_state());
+    // C8-10 审核：仍只恢复本任务保存的 IRQ，不无条件开中断；统一在真实任务栈上回收后恢复。
+    resume_current_thread();
+}
+
+/// 在线程已实际恢复的栈上完成延迟回收，并恢复当前任务保存的 IRQ 状态。
+///
+/// C8-10 审核：yield/block/park 在 resched 返回后统一调用；首次 Thread 则由 OS
+/// 启动包装在业务入口前调用一次。所有自定义 resched 返回路径也须遵守同一约定。
+/// 调用时 CURRENT_TASK 已指向恢复的任务，内核 IRQ 仍关闭、不持调度相关锁；
+/// OS restore_thread_context 不得在尚未离开旧调度栈时提前开中断。
+///
+/// 保留 C1 的原则：只恢复该任务之前保存的、不透明的同域 IRQ 状态，绝非无条件开中断；
+/// 用户 Irq 为 no-op。本函数不切栈、不选择任务，不代替 Trap/K 的最终 sret/iret 恢复。
+#[cfg(feature = "vdso_only")]
+#[unsafe(no_mangle)]
+pub extern "C" fn resume_current_thread() {
+    crate::main_loop::reap_stacks();
+    IrqVirtImpl::restore(get_current_task().get_irq_state());
 }
 
 /// 线程让出
@@ -665,9 +694,8 @@ pub extern "C" fn yield_now() {
     TaskStateGuard::new(current).set_action(SchedAction::Yield);
     current.set_irq_state(state);
     current.resched();
-    let state = current.get_irq_state();
-    // C1 审核：本任务恢复运行后，再经同一域的 Irq 实现恢复保存的状态。
-    IrqVirtImpl::restore(state);
+    // C8-10 审核：保留 C1 的本任务 IRQ 恢复原则；共用包装先在任务栈上回收，再按保存值恢复。
+    resume_current_thread();
 }
 
 /// 协程让出
@@ -937,9 +965,8 @@ pub extern "C" fn block(id: u32) {
     TaskStateGuard::new(current).set_action(SchedAction::Block(id));
     current.set_irq_state(state);
     current.resched();
-    let state = current.get_irq_state();
-    // C1 审核：只有本任务重新运行后才恢复原 IRQ 状态，不无条件开中断。
-    IrqVirtImpl::restore(state);
+    // C8-10 审核：只在本任务重新运行后按保存值恢复 IRQ；公共包装先回收，不能无条件开中断。
+    resume_current_thread();
 }
 
 /// 协程阻塞的状态数据。

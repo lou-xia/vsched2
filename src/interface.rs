@@ -73,13 +73,20 @@ trait_interface! {
         /// 调用此函数时，`self`一定是当前任务。
         fn resched(&self);
         /// C2-01 审核：恢复同特权级线程上下文；不切地址空间或设置当前栈，依据 Q-064。
+        /// C8-10 审核：内核恢复时 IRQ 保持关闭，实际恢复后由返回包装/首次启动包装调用
+        /// resume_current_thread；不要在仍使用旧调度栈时提前打开 IRQ。
         fn restore_thread_context(&self);
         /// C2-01 审核：通过 sret/iret 恢复 trap 上下文；特权级由保存现场决定，依据 Q-064。
         /// 调用方已设置地址空间、当前任务和栈；调用前释放所有任务/队列锁。
+        /// C8-09 审核：用户 K 的完整现场独立存放在 K，不再借用入口临时保存帧；恢复所用
+        /// 内核载体是调度循环的当前栈，不要求 K.thread_stack；用户 sp 由现场恢复。
         fn restore_trap_context(&self);
-        /// 恢复协程上下文，函数返回时自动保存了协程上下文
+        /// 恢复协程上下文，函数返回时自动保存了协程上下文。
+        /// C8-04 审核：内部 resched 暂存的 Thread 已恢复且 poll 正常返回后，OS 适配须清除
+        /// 过期 Thread 栈所有权并报告 Coroutine；当前活动栈交还调度循环，不能在 poll 内释放。
         fn poll(&self, cx: &mut core::task::Context<'_>) -> Poll<isize>;
-        /// 获取线程上下文保存的`Stack`指针
+        /// 获取线程上下文保存的`Stack`指针。
+        /// C8-09 审核：普通 Thread/内核 Trap 使用；完整独立保存的用户 K 不要求提供此指针。
         fn thread_stack(&self) -> *mut ();
         /// 设置协程运行返回值
         fn set_return_value(&self, value: isize);
@@ -120,26 +127,47 @@ trait_interface! {
         fn dealloc(&mut self);
         /// 栈底指针
         fn base(&self) -> *mut ();
+        /// C8-07 审核：内核在实际目标用户地址空间内按需供应一条入口栈。
+        /// 返回目标用户域的对象地址及用户 sp；不得返回内核对象地址或调用用户 vtable。
+        /// 仅在用户池无入口栈时调用，失败返回 UserStack::empty()；用户实现不调用它。
+        fn alloc_user() -> UserStack;
+    }
+}
+
+/// C8-08 审核：用户栈池入口交接的固定布局标量；不是可跨域解引用的 Rust 引用。
+/// object 的唯一使用权交给目标用户栈池，内核只传递它，不执行其方法或释放。
+#[repr(C)]
+#[derive(Debug)]
+pub struct UserStack {
+    /// 目标用户域实现 Stack 的对象地址。
+    pub object: usize,
+    /// 目标用户虚拟地址空间中、16 字节对齐的初始栈顶。
+    pub sp: usize,
+}
+
+impl UserStack {
+    /// 分配失败/无供应的表示。
+    pub const fn empty() -> Self {
+        Self { object: 0, sp: 0 }
+    }
+    /// 只做结构检查，不代替 OS 对映射和存活期的保证。
+    pub fn is_valid(&self) -> bool {
+        self.object != 0 && self.sp != 0 && self.sp % 16 == 0
     }
 }
 
 trait_interface! {
     /// 特权级切换和地址空间切换
     pub trait Context {
-        /// 在调度中陷入内核态，在空栈中进入`ktrap_entry`函数并在后续进入`utok_schedule`函数
+        /// C8-06 审核：用户完成本域交接后，以特殊 trap 参数 2 进入内核 kschedule。
         fn into_kernel() -> !;
-        /// 在调度中进入用户态，在空栈中进入`run_task`函数
+        /// C8-06 审核：在给定用户栈上进入 raw_uschedule（uschedule 第 1 步）。
         ///
         /// 参数为进入用户态时应该使用的用户栈的栈顶地址，即sp寄存器的值
         ///
-        /// 在内核态调度到用户协程后使用
+        /// C8-06 审核：内核只选中用户进程；进入后由用户调度器选择本域任务。
         fn into_user(ustack: usize);
-        /// 在调度中进入用户态寄存器上下文
-        ///
-        /// 参数中的指针指向外部定义的Task类型
-        ///
-        /// 在内核态调度到用户线程后使用
-        fn into_user_context(task: *const ());
+        // C8-06 审核：Q-064 删除 into_user_context；K 仅通过 restore_trap_context 恢复。
     }
 }
 

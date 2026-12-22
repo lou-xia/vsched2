@@ -173,6 +173,8 @@ applies_to:
 
 ## 当前状态
 
+- C8 已提供代码供审核，详见 [C8 实施记录](c8-scheduling-loop.md)：内核/用户选择边界、接收搬运、单一就绪摘要、真实离栈后发布/回收、独立 K 现场及线程返回 IRQ 包装已接线。Stack/Context 注册表和 VVAR 布局变化须成套重建；旧大段代码停用保留在 src/legacy。真实 RISC-V 最小内核在 CPU_NUM=1/4 两种配置均执行通过协程→Thread 让权→另一任务→Thread 恢复→协程返回/退出闭环，两次都只启动一个 hart。不是完整用户、多核、动态 .so 或既有 OS 适配通过；下列旧阶段描述仅表示当时的阶段验证，当前未解决项以问题记录为准。
+
 - 当前所在：阶段 C；C1～C4 已提供库内修改与验证，C5 的接收队列/发送入口、共享等待、批处理计数及失败重投基础代码已实施，协议一致性和适用范围仍待审核。补修 UserData 参数、本地队列复用并固定 template fork 后，34 项主机测试、四核 RISC-V 编译、vDSO 导出及生成 API 编译通过；接收搬运与进程选择仍属 C8。当前未解决项统一见 [问题记录](实现过程问题记录.md)，沿用 R-001～R-020 编号，解决项移除。B 产出见 [B1](../../analysis/scheduler-refactor/b1-path-mapping.md)–[B4](../../analysis/scheduler-refactor/b4-validation.md)。
 - C6 已实现并供审核：K 只在内核私有 per-CPU 槽登记，用户 trap 不访问 U 的 TCB，TrapItem 携带 is_shadow；提供独立恢复与离栈后回收交接。39 项主机测试、四核 RISC-V 编译、vDSO 链接/新增导出检查、生成 API 编译通过。普通 trap 的 C7 门禁保留；未改 OS，未通过端到端 S2。详见 [C6 记录](c6-shadow-task.md)。
 - C6 逐图复核：核心归属/身份交接符合设计，K 保存栈与调度栈的对应关系尚不能验收；现有测试未执行 main_loop 的真实栈路径。C7 handler 之外还需 C8 选择规则才可开放完整用户 trap，见 [复核](c6-shadow-task.md#代码与流程图复核)。template 已切回合并 PR #16 的原上游固定提交 dca791d，最小验证通过；本轮未改调度代码。

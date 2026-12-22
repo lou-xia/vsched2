@@ -34,6 +34,10 @@ impl Stack for MockStack {
     fn base(&self) -> *mut () {
         self.base as *mut ()
     }
+    // C8-07 审核：mock 不建立用户映射，未供应明确失败，不拿普通 alloc 冒充用户分配。
+    fn alloc_user() -> crate::UserStack {
+        crate::UserStack::empty()
+    }
 }
 
 fn init() {
@@ -43,6 +47,7 @@ fn init() {
             MockStack::alloc as *const () as usize,
             MockStack::dealloc as *const () as usize,
             MockStack::base as *const () as usize,
+            MockStack::alloc_user as *const () as usize,
         );
     });
 }
@@ -167,4 +172,28 @@ fn c4_free_pool_reuses_stacks_and_releases_overflow() {
     assert!(bases.is_empty());
     assert!(pool.free_stacks.is_empty());
     assert!(freed.iter().all(|count| count.load(Ordering::Relaxed) == 1));
+}
+
+#[test]
+fn c8_entry_stack_scalar_handoff_and_retirement() {
+    init();
+    let mut pool = StackHandler::new();
+    let (stack, freed) = new_stack();
+    let object = stack as *mut _ as usize;
+    let sp = stack.base() as usize;
+    pool.current_stack = Some(stack);
+    pool.prepare_user_departure();
+    assert!(pool.current_stack.is_none());
+    assert_eq!(pool.entry_stack.as_ref().unwrap().object, object);
+    assert_eq!(pool.entry_stack.as_ref().unwrap().sp, sp);
+    // 内核只需读这两个标量；目标用户域进入后再接管对象。
+    pool.adopt_entry();
+    assert!(pool.entry_stack.is_none());
+    pool.retire_current();
+    assert!(pool.free_stacks.is_empty());
+    assert_eq!(freed.load(Ordering::Relaxed), 0);
+    pool.reap_retired(); // 测试只模拟“已经离栈”，真实 sp 由 QEMU 测试覆盖。
+    assert_eq!(pool.free_stacks.len(), 1);
+    release(&mut pool);
+    assert_eq!(freed.load(Ordering::Relaxed), 1);
 }

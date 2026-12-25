@@ -113,8 +113,11 @@ pub extern "C" fn trap_entry(trap_type: usize, privilege: usize) -> ! {
         } else {
             (get_current_task(), false)
         };
+        // C9-04 审核：idle 自身故障由 OS 处理，不得把它当业务等待任务阻塞。
+        let idle = !shadow && current::IDLE_TASKS.contains(task.to_ptr());
+        assert!(!idle || trap_type == 1, "idle fault must be handled by OS");
         get_vvar_data!(IN_KERNEL)[cpu].store(true, Ordering::Release);
-        TRAP_WAIT_QUEUES[cpu].submit_saved(task, shadow, trap_type == 1, |ready| {
+        TRAP_WAIT_QUEUES[cpu].submit_saved(task, shadow, trap_type == 1, idle, |ready| {
             get_kernel_scheduler()
                 .push_task(ready)
                 .expect("kernel ready queue is full");
@@ -169,13 +172,20 @@ pub(crate) extern "C" fn thread_entry_phase2() -> ! {
 #[cfg(feature = "vdso_only")]
 fn finish_current(result: Option<isize>) {
     let task = get_current_task();
-    let exited = finish_task(
-        task,
-        result,
-        USER_SCHEDULER.get().unwrap(),
-        &BLOCK_QUEUES,
-        get_vvar_data!(SHARED_BLOCK_QUEUES),
-    );
+    // C9-03 审核：idle 的主动让权只存回本核槽，不得走业务阻塞/退出/普通入队。
+    let exited = if current::IDLE_TASKS.contains(task.to_ptr()) {
+        assert!(result.is_none());
+        current::IDLE_TASKS.finish_yield(SMPVirtImpl::cpu_id(), task);
+        false
+    } else {
+        finish_task(
+            task,
+            result,
+            USER_SCHEDULER.get().unwrap(),
+            &BLOCK_QUEUES,
+            get_vvar_data!(SHARED_BLOCK_QUEUES),
+        )
+    };
     // C8-01/09 审核：用户调度器内可以暂时无当前任务，K 只保留原始身份，不解引用过渡值。
     get_vvar_data!(CURRENT_TASK)[SMPVirtImpl::cpu_id()]
         .store(core::ptr::null_mut(), Ordering::Release);
@@ -262,6 +272,11 @@ pub(crate) fn kernel_scope(shadow: Option<&TaskVirtImpl>) -> KernelScope {
 pub extern "C" fn kschedule() -> usize {
     crate::arch::assert_disable_irq("kschedule");
     let cpu = SMPVirtImpl::cpu_id();
+    // C10-01 审核：初始化中或未初始化的 CPU 不能进入选择/恢复路径。
+    assert!(
+        current::KERNEL_INIT.cpu_ready(cpu),
+        "CPU initialization is incomplete"
+    );
     let scheduler = get_kernel_scheduler();
     for _ in 0..crate::PROCESS_NUM {
         let ptr = current::SHADOW_TASKS.get(cpu);
@@ -302,8 +317,60 @@ pub extern "C" fn kschedule() -> usize {
             break;
         }
     }
-    // C8-12 审核：C9 前保持可运行任务；绝不调用已停用的旧等待上下文。
-    panic!("no runnable kernel work: idle registration is implemented in C9")
+    // C9-02 审核：队列竞争取空/K 完成后最后复查，不能错过已 Ready 的绑定 K。
+    let ptr = current::SHADOW_TASKS.get(cpu);
+    if !ptr.is_null() {
+        let k = unsafe { TaskVirtImpl::from_ptr(ptr) };
+        if kernel_scope(Some(k)) == KernelScope::Shadow {
+            switch_vspace(k.pid());
+            set_current_task(k);
+            return 2;
+        }
+    }
+    let task = current::IDLE_TASKS.ready(cpu);
+    switch_vspace(0);
+    set_current_task(task);
+    0
+}
+
+// C9-02/06 审核：只查看此核允许执行的工作；K Blocked 不把用户接收通知误作可执行工作。
+#[cfg(feature = "vdso_only")]
+fn idle_has_work() -> bool {
+    let ptr = current::SHADOW_TASKS.get(SMPVirtImpl::cpu_id());
+    let shadow = (!ptr.is_null()).then(|| unsafe { TaskVirtImpl::from_ptr(ptr) });
+    match kernel_scope(shadow) {
+        KernelScope::Shadow => true,
+        KernelScope::KernelOnly => {
+            get_kernel_scheduler().hightest_priority() <= crate::LOWEST_PRIORITY
+        }
+        KernelScope::Normal => get_vvar_data!(PROCESS_INFO_TABLE)
+            .highest_prio_process(0, get_vvar_data!(RECEIVE_QUEUES))
+            .is_some(),
+    }
+}
+
+// C9-03/06 审核：在真实 idle 栈上进行最终复查/等待；不得持任何资源锁睡眠。
+#[cfg(feature = "vdso_only")]
+pub(crate) fn idle_loop() -> ! {
+    IrqVirtImpl::disable();
+    let cpu = SMPVirtImpl::cpu_id();
+    assert!(in_kernel());
+    assert_eq!(
+        current::IDLE_TASKS.get(cpu).cast_const(),
+        get_current_task().to_ptr()
+    );
+    loop {
+        reap_stacks();
+        let sleeping = &get_vvar_data!(IS_SLEEPING)[cpu];
+        if !crate::idle::prepare_sleep(sleeping, idle_has_work) {
+            // 原位置保存成 Thread；返回本核时由 resume_current_thread 回收并保持 IRQ 关闭。
+            crate::api::yield_now();
+            continue;
+        }
+        crate::arch::wait_irqs();
+        sleeping.store(false, Ordering::Release);
+        // WFI 可无故返回；有 IRQ 则先走 trap 保存/handler/恢复，再到这里复查。
+    }
 }
 
 /// C8-03/12 审核：接收搬运合回调度循环；有界消费，不等待暂停的生产者/消费者。

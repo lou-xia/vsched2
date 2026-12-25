@@ -10,6 +10,10 @@ use core::{
     task::Poll,
 };
 use vsched2::*;
+#[cfg(feature = "c9-idle")]
+mod idle_test;
+#[cfg(feature = "c10-lifecycle")]
+mod lifecycle_test;
 
 #[link_section = ".test_vvar"]
 #[used] // 地址由库的 ELF/VVAR 定位协议访问，不能被优化器按“无普通读取”移除。
@@ -221,10 +225,22 @@ impl Task for KernelTask {
         }
     }
     fn restore_trap_context(&self) {
+        #[cfg(feature = "c9-idle")]
+        if core::ptr::eq(self, &idle_test::IDLE) {
+            idle_test::restore_idle();
+        }
         panic!("no trap path in cooperative smoke");
     }
     fn poll(&self, _: &mut core::task::Context<'_>) -> Poll<isize> {
         assert!(!self.locked.load(Ordering::Relaxed));
+        #[cfg(feature = "c9-idle")]
+        if self.id == 1 {
+            idle_test::work();
+        }
+        #[cfg(feature = "c9-idle")]
+        if self.id == 2 {
+            return idle_test::before_sleep_work();
+        }
         let phase = self.phase.fetch_add(1, Ordering::Relaxed);
         let result = match (self.id, phase) {
             (1, 0) => {
@@ -382,13 +398,20 @@ extern "C" fn rust_start() -> ! {
         .store(BOOT_STACK.0.get() as usize + 2097152, Ordering::Relaxed);
     Platform::disable();
     kernel_init_main(&ROOT_STACK as *const _ as *mut (), ROOT.ptr());
-    assert!(push_task(A.ptr()));
-    assert!(push_task(B.ptr()));
-    let _ = writeln!(Uart, "queued A/B; library base=0x{:x}", unsafe {
-        helper_base(4096)
-    });
-    unsafe {
-        raw_kschedule();
+    #[cfg(feature = "c10-lifecycle")]
+    lifecycle_test::check();
+    #[cfg(feature = "c9-idle")]
+    idle_test::start();
+    #[cfg(not(feature = "c9-idle"))]
+    {
+        assert!(push_task(A.ptr()));
+        assert!(push_task(B.ptr()));
+        let _ = writeln!(Uart, "queued A/B; library base=0x{:x}", unsafe {
+            helper_base(4096)
+        });
+        unsafe {
+            raw_kschedule();
+        }
     }
 }
 

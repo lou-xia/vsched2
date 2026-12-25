@@ -26,6 +26,9 @@ mod stack;
 // C6-03 审核：K 的私有状态交接也供主机测试调用，不引入共享区或新 OS trait。
 #[cfg(any(feature = "vdso_only", test))]
 mod shadow;
+// C9-01 审核：idle 登记和睡眠复查供实际循环/同一套主机测试使用，不进入 VVAR。
+#[cfg(any(feature = "vdso_only", test))]
+mod idle;
 #[cfg(any(feature = "vdso_only", test))]
 mod task_state;
 // C7-01 审核：固定 handler/完成交接供实现和同一套主机测试使用，不扩展 OS trait。

@@ -123,7 +123,10 @@ fn c4_cpu_and_domain_pools_have_independent_locks_and_slots() {
 fn c4_trap_presave_and_current_stack_handoff() {
     init();
     let mut pool = StackHandler::new();
+    // C10-07 审核：正常注销检查只读栈槽；预保存栈仍存在时不得视为不活动池。
+    assert!(pool.is_inactive());
     let old_base = pool.alloc_trap_stack();
+    assert!(!pool.is_inactive());
     let next = pool.alloc_stack();
     let next_base = next.base();
     assert_ne!(old_base, next_base);
@@ -182,18 +185,24 @@ fn c8_entry_stack_scalar_handoff_and_retirement() {
     let object = stack as *mut _ as usize;
     let sp = stack.base() as usize;
     pool.current_stack = Some(stack);
+    // C10-07 审核：活动/待回收栈阻止注销；已交出的入口标量和空闲池不承载执行。
+    assert!(!pool.is_inactive());
     pool.prepare_user_departure();
     assert!(pool.current_stack.is_none());
+    assert!(pool.is_inactive());
     assert_eq!(pool.entry_stack.as_ref().unwrap().object, object);
     assert_eq!(pool.entry_stack.as_ref().unwrap().sp, sp);
     // 内核只需读这两个标量；目标用户域进入后再接管对象。
     pool.adopt_entry();
     assert!(pool.entry_stack.is_none());
+    assert!(!pool.is_inactive());
     pool.retire_current();
+    assert!(!pool.is_inactive());
     assert!(pool.free_stacks.is_empty());
     assert_eq!(freed.load(Ordering::Relaxed), 0);
     pool.reap_retired(); // 测试只模拟“已经离栈”，真实 sp 由 QEMU 测试覆盖。
     assert_eq!(pool.free_stacks.len(), 1);
+    assert!(pool.is_inactive());
     release(&mut pool);
     assert_eq!(freed.load(Ordering::Relaxed), 1);
 }

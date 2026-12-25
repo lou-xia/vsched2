@@ -71,7 +71,7 @@ fn c6_user_trap_keeps_user_state_action_and_always_waits_on_k() {
         assert_eq!(k.pid(), 9);
         let queue = TrapWaitQueue::new();
         let ready = Scheduler::new(0);
-        queue.submit_saved(k, true, interrupt, |_| {
+        queue.submit_saved(k, true, interrupt, false, |_| {
             panic!("K must not enter the ready queue")
         });
         let item = queue.pop_trap().unwrap();
@@ -137,7 +137,7 @@ fn c6_kernel_trap_publishes_snapshot_before_direct_ready_queue() {
         let ready = Scheduler::new(0);
         // 旧 action 不得被 trap 的 push_prev_task 意外消费。
         TaskStateGuard::new(task).set_action(SchedAction::Exit);
-        queue.submit_saved(task, false, interrupt, |task| {
+        queue.submit_saved(task, false, interrupt, false, |task| {
             assert!(interrupt);
             ready.push_task(task).unwrap();
         });

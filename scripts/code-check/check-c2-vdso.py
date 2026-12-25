@@ -33,6 +33,11 @@ if check_c7:
 # C8-12 审核：核对新出口和最小 OS 供应回调，不能只确认源码编译。
 if "--c8" in sys.argv[2:]:
     exports.extend(["resume_current_thread", "raw_uschedule"])
+if "--c9" in sys.argv[2:]:
+    # C9-07 审核：两个公开 API 的动态符号/生成 wrapper 偏移同样需要核对。
+    exports.extend(["register_idle_task", "idle_entry"])
+if "--c10" in sys.argv[2:]:
+    exports.extend(["kernel_init_main", "kernel_init_secondary", "process_init", "user_init", "process_drop"])
 for symbol in exports:
     match = re.search(r"\s([0-9a-f]+)\s+\d+\s+FUNC\s+GLOBAL[^\n]*\b" + symbol + r"(?:@@vdso)?\s*$", symbols, re.M)
     assert match, f"missing export: {symbol}"
@@ -75,3 +80,17 @@ if "--c8" in sys.argv[2:]:
     # UserStack 由生成 API 对 vsched2 的正常接口依赖提供，不在 api.rs 复制类型定义。
     assert "T::alloc_user as usize" in source
     print("C8 vDSO: user entry/thread resume exports, Context 2 / Stack 4 entries verified")
+if "--c9" in sys.argv[2:]:
+    assert re.search(r"pub fn register_idle_task\(cpu_id: usize, task: \*mut \(\)\) -> bool", source)
+    assert re.search(r"pub fn idle_entry\(\) -> !", source)
+    assert "SCHEDULER_WAIT_CONTEXT" not in (Path(__file__).resolve().parents[2] / "src/current.rs").read_text()
+    print("C9 vDSO: idle registration/entry exports and removal of the old wait slot verified")
+if "--c10" in sys.argv[2:]:
+    # C10-07 审核：本次不改变公开生命周期签名，检查生成物确实仍能按原签名调用。
+    for signature in [r"pub fn kernel_init_main\(init_stack: \*mut \(\), init_task_ptr: \*const \(\)\)",
+                      r"pub fn kernel_init_secondary\(init_stack: \*mut \(\), init_task_ptr: \*const \(\)\)",
+                      r"pub fn process_init\(vspace: \*mut \(\)\) -> usize",
+                      r"pub fn user_init\(vspace: \*mut \(\)\)",
+                      r"pub fn process_drop\(pid: usize\)"]:
+        assert re.search(signature, source), signature
+    print("C10 vDSO: five lifecycle API exports, unchanged signatures and offsets verified")

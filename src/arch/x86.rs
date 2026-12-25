@@ -141,6 +141,15 @@ pub(crate) fn assert_disable_irq(info: &str) {
     assert_eq!(flags & (1 << 9), 0, "IRQ must be disabled: {info}");
 }
 
+// C9-06 审核：STI 的中断屏蔽窗口覆盖紧随的 HLT，不能先开中断再普通调用等待。
+pub(crate) fn wait_irqs() {
+    assert_disable_irq("before idle wait");
+    unsafe {
+        core::arch::asm!("sti", "hlt", "cli", options(nostack));
+    }
+    assert_disable_irq("after idle wait");
+}
+
 // /// 全局宏定义，用于兼容32位和64位的差异
 // #[cfg(target_arch = "x86")]
 // global_asm!(

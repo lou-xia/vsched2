@@ -129,6 +129,16 @@ impl SharedBlockQueues {
         }
     }
 
+    // C10-05 审核：只看共享标识，不解引用用户任务；锁忙/残留目标等待者拒绝。
+    // 移走的 in_flight 凭据已不含槽内 pid，本检查不能证明它已消失，目标端点关闭仍由通信负责。
+    pub(crate) fn can_drop_process(&self, pid: usize) -> bool {
+        self.queues.iter().all(|slot| {
+            slot.state
+                .try_lock()
+                .is_some_and(|queue| queue.waiter.is_none_or(|waiter| waiter.pid != pid))
+        })
+    }
+
     fn slot(&self, id: u32) -> Result<&SharedSlot, SharedError> {
         if !is_shared(id) || id == u32::MAX {
             return Err(SharedError::InvalidQueue);

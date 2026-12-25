@@ -69,6 +69,17 @@ impl BlockQueues {
             allocated: AtomicU64::new(0),
         }
     }
+
+    // C10-05 审核：关闭前只核验无等待任务；允许留空的已分配号，内存随所属域回收。
+    // 不等待用户锁、不调用 Task，不把通知计数误当作任务引用。
+    pub(crate) fn is_quiescent(&self) -> bool {
+        self.queues.iter().all(|queue| {
+            queue
+                .state
+                .try_lock()
+                .is_some_and(|inner| inner.tasks.is_empty())
+        })
+    }
 }
 
 #[cfg(any(feature = "vdso_only", test))]

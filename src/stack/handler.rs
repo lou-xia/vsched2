@@ -105,6 +105,10 @@ pub struct StackHandler {
 }
 
 impl StackHandler {
+    // C10-05 审核：只检查本域私有槽是否仍承载执行；不解引用任何 Stack 指针或调用用户方法。
+    pub(crate) fn is_inactive(&self) -> bool {
+        self.current_stack.is_none() && self.retired_stack.is_none() && self.trap_stack.is_none()
+    }
     // C4-01 审核：空池不分配物理栈；各 CPU/进程在首次使用前独立初始化。
     pub(crate) const fn new() -> Self {
         Self {

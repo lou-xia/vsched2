@@ -13,7 +13,8 @@ use crate::{
     set_pre_stack,
     stack::StackHandler,
     task_state::TaskStateGuard,
-    Irq, IrqVirtImpl, SMPVirtImpl, SchedAction, StackVirtImpl, Task, TaskVirtImpl, SMP,
+    Irq, IrqVirtImpl, SMPVirtImpl, SchedAction, StackVirtImpl, Task, TaskVirtImpl, VSpace,
+    VSpaceVirtImpl, SMP,
 };
 #[cfg(feature = "vdso_only")]
 use core::sync::atomic::Ordering;
@@ -32,7 +33,7 @@ use vdso_helper::async_api;
 
 /// 在内核的主核心调用的调度器初始化接口。
 ///
-/// 需要调用该函数之后，才能打开中断，因为中断的处理设计本模块的任务调度功能。
+/// 需要调用该函数之后，才能打开中断，因为中断处理涉及本模块的任务调度功能。
 ///
 /// 该函数不会切换任务。初始化完成后若需切换任务，则需再调用`reschedule`函数。
 ///
@@ -42,16 +43,31 @@ use vdso_helper::async_api;
 /// - `init_task_ptr`：内核初始化执行流（当前执行流）所属的任务指针。需要内核先创建该任务，再将其指针传入该函数中。
 ///
 /// 需要在关中断环境下调用。
+/// C10-01/06 审核：先映射并正确构造 VVAR、注册所需内核 vtable，再在一个 CPU 上调用一次。
+/// 本函数只初始化本核执行记录/栈池和共享内核调度器，不创建 K、handler 或 idle。
+/// OS 在本核首次 trap/空闲前登记 handler/idle，首次进入用户态前还须登记 K。
+/// 重复调用或无效启动顺序报错；构造中失败按启动失败处理，不提供回滚后重试。
 #[cfg(feature = "vdso_only")]
 #[unsafe(no_mangle)]
 pub extern "C" fn kernel_init_main(init_stack: *mut (), init_task_ptr: *const ()) {
+    // C10-01 审核：OS 已注册 IRQ/SMP 等内核 vtable；重复/空参数在任何执行记录写入前拒绝。
+    crate::arch::assert_disable_irq("kernel_init_main");
+    let _irq = IrqGuard::new();
+    assert!(!init_stack.is_null() && !init_task_ptr.is_null());
     let cpu_id = SMPVirtImpl::cpu_id();
+    assert!(
+        !USER_SCHEDULER.is_inited(),
+        "kernel scheduler already initialized"
+    );
+    assert!(
+        crate::current::KERNEL_INIT.begin_main(cpu_id),
+        "duplicate/invalid main initialization"
+    );
 
     // 初始化CURRENT_TASK
     get_vvar_data!(CURRENT_TASK)[cpu_id].store(init_task_ptr as *mut (), Ordering::Release);
-    // C7-02 审核：Q-070 删除动态工厂；不再为旧 WFI 创建伪 handler。
-    // 等待槽留空，C9 登记 idle 前不能运行旧等待分支（R-007）。
-    get_vvar_data!(SCHEDULER_WAIT_CONTEXT)[cpu_id].store(core::ptr::null_mut(), Ordering::Release);
+    // C9-05 审核：旧等待槽已删除；OS 在启动调度前另行创建并登记本核 idle。
+    get_vvar_data!(IS_SLEEPING)[cpu_id].store(false, Ordering::Release);
     // info!(
     //     "current task inited: {:#x}!",
     //     get_vvar_data!(CURRENT_TASK)[cpu_id].load(Ordering::Acquire) as usize
@@ -60,11 +76,7 @@ pub extern "C" fn kernel_init_main(init_stack: *mut (), init_task_ptr: *const ()
     // 调度器初始化，虽然名称是USER_SCHEDULER，但它是内核调度器的实例，且在内核空间中存储和使用。
     // C3-04 审核：无 sources 自引用，不再构造 Pin；init 不创建 trap handler（Q-071/Q-073）。
     Scheduler::init(&USER_SCHEDULER, 0);
-    // C4-02 审核：Q-019；只向内核映射私有指针发布，不再通过 VVAR 暴露内核实例。
-    KERNEL_SCHEDULER.store(
-        USER_SCHEDULER.get().unwrap() as *const Scheduler as *mut Scheduler,
-        Ordering::Release,
-    );
+    // C10-01 审核：KERNEL_SCHEDULER 延后到本核栈/执行记录全部可用后才发布。
 
     // 初始化IN_KERNEL
     get_vvar_data!(IN_KERNEL)[cpu_id].store(true, Ordering::Release);
@@ -87,12 +99,20 @@ pub extern "C" fn kernel_init_main(init_stack: *mut (), init_task_ptr: *const ()
     set_pre_stack!(base);
     drop(stacks);
 
+    // C10-01 审核：先完成本核资源，再发布内核实例和主核就绪；副核 Acquire 后才可开始。
+    crate::current::KERNEL_INIT.finish_cpu(cpu_id);
+    KERNEL_SCHEDULER.store(
+        USER_SCHEDULER.get().unwrap() as *const _ as *mut _,
+        Ordering::Release,
+    );
+    crate::current::KERNEL_INIT.finish_main();
+
     info!("kernel_init_main complete!");
 }
 
 /// 在内核的副核心调用的调度器初始化接口。
 ///
-/// 需要调用该函数之后，才能打开中断，因为中断的处理设计本模块的任务调度功能。
+/// 需要调用该函数之后，才能打开中断，因为中断处理涉及本模块的任务调度功能。
 ///
 /// 该函数不会切换任务。初始化完成后若需切换任务，则需再调用`reschedule`函数。
 ///
@@ -102,16 +122,27 @@ pub extern "C" fn kernel_init_main(init_stack: *mut (), init_task_ptr: *const ()
 /// - `init_task_ptr`：内核初始化执行流（当前执行流）所属的任务指针。需要内核先创建该任务，再将其指针传入该函数中。
 ///
 /// 需要在关中断环境下调用。
+/// C10-01/06 审核：主核初始化完成后，每个其它 CPU 调用一次，仅建立自己的执行记录和栈池。
+/// handler/idle/K 的创建与登记仍由 OS 完成；不能由本接口重复构造共享调度器。
 #[cfg(feature = "vdso_only")]
 #[unsafe(no_mangle)]
 pub extern "C" fn kernel_init_secondary(init_stack: *mut (), init_task_ptr: *const ()) {
+    // C10-01 审核：主核未完成、同核重复及空参数在写 CPU 状态之前拒绝。
+    crate::arch::assert_disable_irq("kernel_init_secondary");
+    let _irq = IrqGuard::new();
+    assert!(!init_stack.is_null() && !init_task_ptr.is_null());
     // 不需初始化调度器，因为其已由`kernel_init_main`在主核心中初始化，并通过vDSO在所有核心中共享。
     let cpu_id = SMPVirtImpl::cpu_id();
+    assert!(
+        crate::current::KERNEL_INIT.begin_secondary(cpu_id),
+        "main not ready or CPU already initialized"
+    );
+    assert!(!KERNEL_SCHEDULER.load(Ordering::Acquire).is_null());
 
     // 初始化CURRENT_TASK
     get_vvar_data!(CURRENT_TASK)[cpu_id].store(init_task_ptr as *mut (), Ordering::Release);
-    // C7-02 审核：次核同样不再创建旧等待容器，idle 留给 C9。
-    get_vvar_data!(SCHEDULER_WAIT_CONTEXT)[cpu_id].store(core::ptr::null_mut(), Ordering::Release);
+    // C9-05 审核：次核同样只清睡眠标量，不创建或复用历史等待容器。
+    get_vvar_data!(IS_SLEEPING)[cpu_id].store(false, Ordering::Release);
 
     // 初始化IN_KERNEL
     get_vvar_data!(IN_KERNEL)[cpu_id].store(true, Ordering::Release);
@@ -135,6 +166,8 @@ pub extern "C" fn kernel_init_secondary(init_stack: *mut (), init_task_ptr: *con
     // );
     let base = stacks.alloc_trap_stack();
     set_pre_stack!(base);
+    drop(stacks);
+    crate::current::KERNEL_INIT.finish_cpu(cpu_id);
 
     info!("kernel_init_secondary complete!");
 }
@@ -149,11 +182,35 @@ pub extern "C" fn kernel_init_secondary(init_stack: *mut (), init_task_ptr: *con
 /// 在实现时，一级指针可以放在TCB等位置，从而和进程一同释放。
 ///
 /// 返回值：为该进程分配的pid
+///
+/// C10-02/03/06 审核：内核初始化完成后调用；vspace 非空，UserData 翻译已可用，目标为
+/// 全新的私有映射。同一目标的初始化/注销由 OS 串行；重复 process_init 明确报错。
+/// 用户调度器和空栈池构造完成后才发布进程；不在内核预分配用户栈或注册用户 vtable。
+/// OS 完成用户 vtable 前不得发布任务/开放通知，使进程被提前选择。
+/// 构造失败沿用报错终止语义，不保证回滚已预留的 pid；不得捕获失败后继续使用半初始化对象。
 #[cfg(feature = "vdso_only")]
 #[unsafe(no_mangle)]
 pub extern "C" fn process_init(vspace: *mut ()) -> usize {
+    // C10-02/03 审核：同目标创建由 OS 串行；先核对全新私有映射，不能先占 pid 再发现重复。
+    let _irq = IrqGuard::new();
+    require_kernel_ready();
+    assert!(
+        !vspace.is_null(),
+        "user process requires an explicit address space"
+    );
+    let processes = get_vvar_data!(PROCESS_INFO_TABLE);
+    assert!(
+        !processes.has_vspace(vspace),
+        "address space already registered"
+    );
+    let user_scheduler = unsafe { get_user_data(&USER_SCHEDULER, Some(vspace)) };
+    let stack_handler = unsafe { get_user_data(&STACK_HANDLER, Some(vspace)) };
+    assert!(
+        !user_scheduler.is_inited() && stack_handler.iter().all(|slot| !slot.is_inited()),
+        "process_init requires fresh user private data"
+    );
     // 初始化PROCESS_INFO_TABLE，分配进程号，填写地址空间。
-    let pid = get_vvar_data!(PROCESS_INFO_TABLE)
+    let pid = processes
         .register_process()
         .expect("Failed to register process");
     // C5-03 审核：VVAR Default 已构造队列；pid 重用时沿用已排空的序号，不覆盖在途通知。
@@ -164,42 +221,60 @@ pub extern "C" fn process_init(vspace: *mut ()) -> usize {
             .is_drained(),
         "process_init requires a drained receive queue"
     );
-    get_vvar_data!(PROCESS_INFO_TABLE).table[pid]
-        .vspace
-        .store(vspace, Ordering::Release);
+    // C10-02 审核：保留 occupied，但在私有构造完成之前不能设置 valid/vspace 供外界使用。
     // get_vvar_data!(PROCESS_INFO_TABLE).table[pid]
     //     .highest_prio
     //     .store(isize::MAX, Ordering::Release);
 
     // 初始化用户态vDSO私有数据。
     // 需要在此处初始化的原因是需要初始化进程调度器，之后才能将该进程的任务放入调度器中。
-    let user_scheduler = unsafe { get_user_data(&USER_SCHEDULER, Some(vspace)) };
     // C3-04 审核：构造即包含完整就绪队列，不再等待 user_init 填写事件源。
     Scheduler::init(user_scheduler, pid);
-    get_vvar_data!(PROCESS_INFO_TABLE).table[pid]
-        .scheduler
-        .store(
-            user_scheduler.get().unwrap() as *const Scheduler as *mut Scheduler,
-            Ordering::Release,
-        );
-    let stack_handler = unsafe { get_user_data(&STACK_HANDLER, Some(vspace)) };
     // C4-03 审核：进程首次运行前初始化全部用户 CPU 槽；内核侧仍通过合法用户数据映射访问。
-    // 初始化合并/重复调用策略保持 Q-047/C10 的原边界。
+    // C10-04 审核：保留 process_init/user_init 的分工，不在本轮合并 Q-028/Q-047。
     for slot in stack_handler {
         slot.init_once(SpinMutex::new(StackHandler::new()));
     }
+    // C10-02 审核：最后一个 Release 发布点，发送方/选程方看见 valid 时构造必须已完成。
+    processes.publish_process(
+        pid,
+        vspace,
+        user_scheduler.get().unwrap() as *const _ as *mut _,
+    );
     pid
 }
 
 /// 在内核态调用的进程销毁接口。
 ///
-/// 目前只会释放进程表中的对应项。不会回收地址空间等资源，需要os负责回收。
+/// C10-05 审核：仅用于正常、已静止的进程；OS 先停止新请求/通知，注销 Waker，并等待
+/// 在途调用、失败重投、trap/子服务任务及全部任务结束，所有 CPU 已离开该地址空间。
+/// 检查可见残留后注销表项，调用 VSpace::dealloc 一次释放登记引用；用户任务/栈与页表由 OS 清理。
+/// 本接口不会取消在途业务或释放异域对象；违背前提、重复注销会报错，签名不变。
 #[cfg(feature = "vdso_only")]
 #[unsafe(no_mangle)]
 pub extern "C" fn process_drop(pid: usize) {
+    let _irq = IrqGuard::new();
+    require_kernel_ready();
     // C5-03 审核：先停止新投递并等待在途发送/消费是 OS 前提；本检查不能替代关闭协议。
-    // 没有自动丢弃/释放队列中的异域任务指针；完整生命周期在 C10 联调。
+    // C10-05 审核：不自动丢弃/释放异域任务；在途引用和真实映射回收仍由 OS 联调验收。
     assert!(pid != 0 && pid < crate::PROCESS_NUM, "invalid process id");
+    let processes = get_vvar_data!(PROCESS_INFO_TABLE);
+    assert!(
+        processes.table[pid].valid.load(Ordering::Acquire),
+        "process is not registered"
+    );
+    // C10-05 审核：不读用户 Task；即使仅内核代码仍在目标页表运行也不能撤销映射。
+    assert!(
+        !crate::schedule::process_info::ProcessInfoTable::cpu_uses(
+            pid,
+            get_vvar_data!(CURRENT_VSPACE)
+        ),
+        "process address space is still active on a CPU"
+    );
+    assert!(
+        !crate::current::SHADOW_TASKS.has_active_process(pid),
+        "process still owns a trap continuation"
+    );
     assert!(
         get_vvar_data!(RECEIVE_QUEUES)
             .get(pid)
@@ -207,7 +282,55 @@ pub extern "C" fn process_drop(pid: usize) {
             .is_drained(),
         "process_drop requires a drained receive queue"
     );
-    get_vvar_data!(PROCESS_INFO_TABLE).unregister_process(pid);
+    assert!(
+        get_vvar_data!(SHARED_BLOCK_QUEUES).can_drop_process(pid),
+        "shared waiter remains or shared queue busy"
+    );
+    {
+        // C10-05 审核：只通过 UserData 映射读目标私有结构，try_lock 拒绝用户锁忙；不调用用户 vtable。
+        let vspace = processes.table[pid].vspace.load(Ordering::Acquire);
+        assert!(!vspace.is_null());
+        let scheduler = unsafe { get_user_data(&USER_SCHEDULER, Some(vspace)) };
+        let scheduler = scheduler.get().expect("missing user scheduler");
+        assert_eq!(scheduler.global_index(), pid);
+        assert!(
+            scheduler.is_quiescent(),
+            "ready tasks remain or user scheduler busy"
+        );
+        let blocked = unsafe { get_user_data(&BLOCK_QUEUES, Some(vspace)) };
+        assert!(
+            blocked.is_quiescent(),
+            "blocked tasks remain or user queue busy"
+        );
+        let pools = unsafe { get_user_data(&STACK_HANDLER, Some(vspace)) };
+        for slot in pools {
+            let pool = slot
+                .get()
+                .expect("missing user stack pool")
+                .try_lock()
+                .expect("user stack pool busy");
+            assert!(pool.is_inactive(), "user execution stack still active");
+        }
+    }
+    // C10-05 审核：所有目标私有借用已结束，撤销发布后释放一次 OS 登记引用，最后归还 pid。
+    assert!(processes.unregister_process(pid, |vspace| unsafe {
+        VSpaceVirtImpl::from_ptr(vspace).dealloc()
+    }));
+}
+
+// C10-01/04 审核：内核专用生命周期 API 不接受用户映射或尚未完成启动的 CPU。
+#[cfg(feature = "vdso_only")]
+fn require_kernel_ready() {
+    assert!(
+        !KERNEL_SCHEDULER.load(Ordering::Acquire).is_null(),
+        "kernel mapping is not initialized"
+    );
+    let cpu = SMPVirtImpl::cpu_id();
+    assert!(
+        crate::current::KERNEL_INIT.cpu_ready(cpu),
+        "CPU initialization is incomplete"
+    );
+    assert!(get_vvar_data!(IN_KERNEL)[cpu].load(Ordering::Acquire));
 }
 
 // 在build_vdso中增加了暴露extern "C"函数的功能，通过以下的写法可以暴露汇编函数接口。
@@ -283,20 +406,38 @@ extern "C" {
     pub fn raw_uschedule() -> !;
 }
 
-/// 在内核态调用的，用户态调度器初始化接口，每个用户进程初始化一次。
+/// 在内核态调用的用户态调度器核验接口，保留原 user_init 名称。
 ///
-/// C3-04 审核：事件源已删除，本入口暂保留以兼容 OS 调用顺序，只检查 process_init 已完成。
-/// 不创建 handler、不注册通信队列；初始化接口是否合并仍按 Q-047/C10 处理。
+/// C10-04/06 审核：事件源已删除，本入口保留以兼容 OS 调用顺序；process_init 后可重复调用，
+/// 只核验目标进程表项/私有数据，不重建队列或改写 CPU 状态。调用方保证目标映射存活。
+/// 不创建 handler、不分配用户栈、不注册通信队列或用户 vtable；Q-028/Q-047 的合并仍延期。
 ///
 /// 该函数不会切换任务。初始化完成后若需切换任务，则需再调用`reschedule`函数。
 #[cfg(feature = "vdso_only")]
 #[unsafe(no_mangle)]
 pub extern "C" fn user_init(vspace: *mut ()) {
+    // C10-04 审核：保留幂等只读核验，不合并 Q-028/Q-047，也不重写各 CPU 当前任务/栈。
+    let _irq = IrqGuard::new();
+    require_kernel_ready();
+    assert!(!vspace.is_null());
     let scheduler = unsafe { get_user_data(&USER_SCHEDULER, Some(vspace)) };
     assert!(
         scheduler.get().is_some(),
         "user_init requires process_init first"
     );
+    let scheduler = scheduler.get().unwrap();
+    let pid = scheduler.global_index();
+    assert!(pid > 0 && pid < crate::PROCESS_NUM);
+    let process = &get_vvar_data!(PROCESS_INFO_TABLE).table[pid];
+    assert!(
+        process.valid.load(Ordering::Acquire) && process.vspace.load(Ordering::Acquire) == vspace
+    );
+    assert_eq!(
+        process.scheduler.load(Ordering::Acquire).cast_const(),
+        scheduler as *const _
+    );
+    let pools = unsafe { get_user_data(&STACK_HANDLER, Some(vspace)) };
+    assert!(pools.iter().all(|slot| slot.is_inited()));
 }
 
 /// 将任务放入当前进程、当前特权级的就绪队列。
@@ -347,6 +488,13 @@ pub extern "C" fn push_task(task: *const ()) -> bool {
         return false;
     }
     if !in_kernel && task.pid() != get_vvar_data!(CURRENT_VSPACE)[cpu_id].load(Ordering::Acquire) {
+        return false;
+    }
+    // C9-04 审核：公开发布也不能把专属 K/idle 放入普通队列，不能只靠调用方注释。
+    if in_kernel
+        && (crate::current::IDLE_TASKS.contains(task.to_ptr())
+            || crate::current::SHADOW_TASKS.contains(task.to_ptr()))
+    {
         return false;
     }
     // C5-05 审核：任务可使用不同 vspace，但内核 Task 一律属于同一个内核 Scheduler。
@@ -473,7 +621,8 @@ pub extern "C" fn current_vspace() -> usize {
 
 /// C6-01：OS 为每个 CPU 创建 K 后登记，重复/非法登记返回 false。
 /// 仅用于内核映射；须在首个用户 trap 前完成，SMP/Irq 和内核初始化须已完成。
-/// task 必须为有效、未入队、无并发使用的内核 Trap 容器，并保活到 CPU 下线。
+/// task 必须为有效、未入队、无并发使用的内核现场容器，并保活到 CPU 下线。
+/// C10-06 审核：登记时不要求已有 Trap 现场；OS 在首轮 trap 完整保存后才将上下文类型设为 Trap。
 /// 不能用本接口检测任意指针的真实性；第一次登记将逻辑空闲状态初始化为 Running。
 #[cfg(feature = "vdso_only")]
 #[unsafe(no_mangle)]
@@ -483,6 +632,12 @@ pub extern "C" fn register_shadow_task(cpu_id: usize, task: *mut ()) -> bool {
         return false;
     }
     let _irq = IrqGuard::new();
+    // C9-01 审核：启动阶段串行登记角色；同一对象不能同时作为 K/idle/handler。
+    if crate::current::IDLE_TASKS.contains(task)
+        || crate::current::TRAP_HANDLERS.cpu_for(task).is_some()
+    {
+        return false;
+    }
     crate::current::SHADOW_TASKS.register(cpu_id, task)
 }
 
@@ -514,6 +669,10 @@ pub extern "C" fn register_trap_handler(cpu_id: usize, task: *mut ()) -> bool {
         return false;
     }
     let _irq = IrqGuard::new();
+    // C9-01 审核：与 idle/K 登记成套检查，避免不同特殊角色共享上下文。
+    if crate::current::IDLE_TASKS.contains(task) || crate::current::SHADOW_TASKS.contains(task) {
+        return false;
+    }
     // C7-03 审核：此时已关中断，再读一次得到“关闭”状态，首次/后续线程恢复均不打开 IRQ。
     let disabled = IrqVirtImpl::disable();
     crate::current::TRAP_HANDLERS.register(cpu_id, task, disabled)
@@ -531,6 +690,10 @@ pub extern "C" fn complete_trap(task: *const (), is_shadow: bool) -> bool {
         return false;
     }
     let _irq = IrqGuard::new();
+    // C9-04 审核：idle 外部中断条目没有完成目标；自身异常交给 OS，不走普通完成发布。
+    if crate::current::IDLE_TASKS.contains(task) {
+        return false;
+    }
     crate::trap_handler::complete(&crate::current::SHADOW_TASKS, task, is_shadow, |ready| {
         crate::current::get_kernel_scheduler()
             .push_task(ready)
@@ -562,10 +725,39 @@ pub extern "C" fn trap_handler(_reserved: *const ()) {
             // C7-05 审核：不重写 action，保留查空后到达的 Yield；上下文交接沿用 thread_entry。
             handler.set_irq_state(IrqVirtImpl::disable());
             handler.resched();
+            // C9-04 审核：C8 的延迟栈在真实恢复后才可回收；handler 不走开 IRQ 的返回包装。
+            crate::main_loop::reap_stacks();
             // 恢复后重查条件，不持任何局部 guard 跨迁移；保持 handler 专用的关中断策略。
             IrqVirtImpl::disable();
         }
     }
+}
+
+/// OS 使用 idle_entry 创建 pid=0、Ready/Thread 内核任务后，在启动调度前登记。
+/// C9-01 审核：每 CPU 唯一、不能与 K/handler 重叠；有效未入队对象保活到 CPU 下线。
+/// 启动阶段串行登记，不提供注销；用户映射/非法参数/重复登记返回 false。
+#[cfg(feature = "vdso_only")]
+#[unsafe(no_mangle)]
+pub extern "C" fn register_idle_task(cpu_id: usize, task: *mut ()) -> bool {
+    if KERNEL_SCHEDULER.load(Ordering::Acquire).is_null() {
+        return false;
+    }
+    let _irq = IrqGuard::new();
+    if crate::current::SHADOW_TASKS.contains(task)
+        || crate::current::TRAP_HANDLERS.cpu_for(task).is_some()
+    {
+        return false;
+    }
+    crate::current::IDLE_TASKS.register(cpu_id, task, IrqVirtImpl::disable())
+}
+
+/// 本 CPU 没有合格工作时的内核入口；OS 为它创建 Thread，并通过 register_idle_task 登记。
+/// C9-03/06 审核：首次包装在真实任务栈上调用 resume_current_thread 后进入此函数。
+/// 无资源锁跨等待；不发送 IPI，OS 必须保持可唤醒的定时源有效。自身不可发起业务等待或退出。
+#[cfg(feature = "vdso_only")]
+#[unsafe(no_mangle)]
+pub extern "C" fn idle_entry() -> ! {
+    crate::main_loop::idle_loop()
 }
 
 /// 获取当前任务指针

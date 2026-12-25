@@ -417,7 +417,7 @@ pub(crate) fn assert_disable_irq(info: &str) {
     );
 }
 
-/// 在调度器没有可运行任务时临时打开本地中断并等待。
+/// C9-06 审核：最终复查后在 SIE=0 下等待，唤醒后才允许派发 pending IRQ。
 ///
 /// 调用前后中断均为关闭状态。真实中断会通过OS trap入口非局部地重新进入调度器
 #[inline]
@@ -426,8 +426,10 @@ pub(crate) fn wait_irqs() {
     assert_disable_irq("before wait_irqs");
     unsafe {
         asm!(
-            "csrsi sstatus, 2",
             "wfi",
+            // RISC-V WFI 可被局部使能的中断唤醒而无须 SIE=1；OS 保持定时源使能。
+            "csrsi sstatus, 2",
+            "nop",
             "csrci sstatus, 2",
             options(nostack),
         );

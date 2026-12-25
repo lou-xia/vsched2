@@ -33,16 +33,10 @@ vvar_data! {
     ///
     /// 虽然该变量跨地址空间共享，但当前任务相关的方法只会在任务所在的地址空间（可能为用户态或内核态）中调用。
     CURRENT_TASK: [AtomicPtr<()>; CPU_NUM],
-    /// C7-02 审核：旧等待槽暂留给 C9 清理，现已不创建对象，不是 trap handler。
-    /// C9 登记 idle 前旧 WFI 路径明确拒绝，不允许使用空指针构造任务。
-    SCHEDULER_WAIT_CONTEXT: [AtomicPtr<()>; CPU_NUM],
     /// 指示每个核心是否将要或正在休眠，实现为perCPU的共享数据。
     ///
-    /// 在`wait_for_runnable_task`进入休眠前的第二次调度器检查之前设置为`true`；
-    /// 若第二次检查发现有任务而无需休眠，则在返回前清除为`false`。
-    ///
-    /// 唤醒核心的IPI逻辑根据该变量判断哪些核心在睡眠（尚未实现）；
-    /// `trap_entry`也通过检查该变量判断中断上下文是否在调度器中，并在检查后将其清除。
+    /// C9-06 审核：idle 最后复查前登记；有工作、等待返回或 trap 后清除。
+    /// 不用于决定 trap 归属（由 CURRENT_TASK 判定），不发送主动 IPI；依赖有效周期时钟。
     IS_SLEEPING: [AtomicBool; CPU_NUM],
     /// 当前位于用户态或内核态，实现为perCPU的共享数据。
     ///
@@ -96,10 +90,60 @@ pub(crate) static KERNEL_SCHEDULER: AtomicPtr<Scheduler> = AtomicPtr::new(core::
 pub(crate) static KERNEL_STACKS: [LazyInit<SpinMutex<StackHandler>>; CPU_NUM] =
     [const { LazyInit::new() }; CPU_NUM];
 
+// C10-01 审核：内核私有启动状态，0=未开始、1=构造中、2=可用；不放入 VVAR。
+// 重复调用在写 CURRENT_TASK/栈槽之前拒绝；主核发布完成后副核才可初始化。
+pub(crate) struct KernelInit<const N: usize> {
+    main: AtomicUsize,
+    cpus: [AtomicUsize; N],
+}
+impl<const N: usize> KernelInit<N> {
+    pub(crate) const fn new() -> Self {
+        Self {
+            main: AtomicUsize::new(0),
+            cpus: [const { AtomicUsize::new(0) }; N],
+        }
+    }
+    pub(crate) fn begin_main(&self, cpu: usize) -> bool {
+        cpu < N
+            && self
+                .main
+                .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok()
+            && self.cpus[cpu]
+                .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok()
+    }
+    pub(crate) fn begin_secondary(&self, cpu: usize) -> bool {
+        cpu < N
+            && self.main.load(Ordering::Acquire) == 2
+            && self.cpus[cpu]
+                .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok()
+    }
+    pub(crate) fn finish_cpu(&self, cpu: usize) {
+        assert_eq!(self.cpus[cpu].swap(2, Ordering::AcqRel), 1);
+    }
+    pub(crate) fn finish_main(&self) {
+        assert_eq!(self.main.swap(2, Ordering::AcqRel), 1);
+    }
+    pub(crate) fn cpu_ready(&self, cpu: usize) -> bool {
+        self.main.load(Ordering::Acquire) == 2
+            && self
+                .cpus
+                .get(cpu)
+                .is_some_and(|state| state.load(Ordering::Acquire) == 2)
+    }
+}
+pub(crate) static KERNEL_INIT: KernelInit<CPU_NUM> = KernelInit::new();
+
 // C6-03 审核：Q-058/Q-072；仅内核映射初始化，不进入 vvar_data!，用户副本始终为空。
 #[cfg(any(feature = "vdso_only", test))]
 pub(crate) static SHADOW_TASKS: crate::shadow::ShadowTasks<CPU_NUM> =
     crate::shadow::ShadowTasks::new();
+
+// C9-01/05 审核：替代旧 VVAR 等待上下文；指针只在内核映射登记，idle 从不进入普通队列。
+#[cfg(any(feature = "vdso_only", test))]
+pub(crate) static IDLE_TASKS: crate::idle::IdleTasks<CPU_NUM> = crate::idle::IdleTasks::new();
 
 // C7-01 审核：Q-070；每 CPU 一项的内核私有登记，不向 VVAR 发布 handler 指针。
 #[cfg(any(feature = "vdso_only", test))]
@@ -120,6 +164,11 @@ pub(crate) fn get_current_task() -> &'static TaskVirtImpl {
     let cpu_id = SMPVirtImpl::cpu_id();
     // warn!("get_current_task: cpu_id: {}", cpu_id);
     let mut_ptr = get_vvar_data!(CURRENT_TASK)[cpu_id].load(Ordering::Acquire);
+    // C10-01 审核：过渡期可能没有当前任务；需要任务的 API 明确拒绝，不对空地址构造引用。
+    assert!(
+        !mut_ptr.is_null(),
+        "no current task in this execution phase"
+    );
     unsafe { TaskVirtImpl::from_mut(mut_ptr) }
 }
 

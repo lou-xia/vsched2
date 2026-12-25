@@ -71,6 +71,13 @@ fn c5_pid_checks_and_opaque_task_transport() {
     let processes = ProcessInfoTable::default();
     let queues = ReceiveQueues::new();
     let pid = processes.register_process().unwrap();
+    // C10-02 审核：预留后尚不可投递；测试只发布不透明地址，不借此解引用任何对象。
+    assert!(!processes.table[pid].valid.load(Ordering::Acquire));
+    processes.publish_process(
+        pid,
+        core::ptr::without_provenance_mut(1),
+        core::ptr::without_provenance_mut(2),
+    );
     for invalid_pid in [0, pid + 1, PROCESS_NUM, usize::MAX] {
         assert_eq!(
             queues.send(&processes, invalid_pid, entry(1), HIGHEST_PRIORITY),

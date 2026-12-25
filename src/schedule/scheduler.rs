@@ -1,7 +1,7 @@
 //! C3-01 审核：调度器只从就绪队列选择任务，不再管理通信事件源。
 //! 依据：通信设计 I-01、B2 E-01～E-03；接收队列与新优先级模型留给 C5/C8。
 
-#[cfg(feature = "vdso_only")]
+#[cfg(any(feature = "vdso_only", test))]
 use lazyinit::LazyInit;
 use spin::mutex::Mutex;
 
@@ -26,8 +26,10 @@ impl Scheduler {
 
     // C3-04 审核：删除自引用及 Pin 初始化；用户/内核使用同一构造过程。
     // 调用方必须在发布调度器、允许其它核使用之前完成初始化。
-    #[cfg(feature = "vdso_only")]
+    #[cfg(any(feature = "vdso_only", test))]
     pub(crate) fn init(slot: &LazyInit<Self>, global_index: usize) {
+        // C10-03 审核：重复初始化先报错，不能触及既有摘要/队列；进程可见性由外层最后发布。
+        assert!(!slot.is_inited(), "scheduler already initialized");
         slot.init_once(Self::new(global_index));
         slot.publish_priority(crate::LOWEST_PRIORITY + 1);
     }
@@ -38,6 +40,13 @@ impl Scheduler {
 
     pub(crate) fn hightest_priority(&self) -> isize {
         self.ready_queue.lock().hightest_priority()
+    }
+
+    // C10-05 审核：内核不得等待暂停用户持有的锁；忙和非空都拒绝注销，不消费任务。
+    pub(crate) fn is_quiescent(&self) -> bool {
+        self.ready_queue
+            .try_lock()
+            .is_some_and(|queue| queue.hightest_priority() > crate::LOWEST_PRIORITY)
     }
 
     // C7-11 审核：task-model I-03；本层只发布调用方已独占的就绪执行权，不是状态转换/去重器。

@@ -44,6 +44,10 @@ pub(crate) fn wakeup_task(task: &TaskVirtImpl) {
     // C1 审核：必须在状态锁之前保护本核；push_task 内部的 guard 不能保护此前的锁。
     // 依据：doc/analysis/reentrancy/outside-loop-apis.md「就绪队列入队 API」；不改唤醒状态机。
     let _irq = IrqGuard::new();
+    // C9-04 审核：专属 idle 不能通过普通 Waker 改成 Yield 或发布到共享就绪队列。
+    if crate::current::IDLE_TASKS.contains(task as *const _ as *const ()) {
+        return;
+    }
     // C2-08 审核：Blocked 才领取一次入队权；Running 只留下 Yield，Ready/Exited 不重复发布。
     // 依据：通信一对一流程和 Q-076；状态锁一直持到就绪队列发布完成。
     let guard = crate::task_state::TaskStateGuard::new(task);

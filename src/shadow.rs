@@ -84,6 +84,20 @@ impl<const N: usize> ShadowTasks<N> {
                 .any(|slot| slot.task.load(Ordering::Acquire).cast_const() == task)
     }
 
+    // C10-05 审核：K 是内核对象，只获取短内核状态锁；不碰用户 TCB。
+    // 注销方已停止涉及目标进程的执行/完成；Running 的旧 pid 不代表仍持有用户现场。
+    pub(crate) fn has_active_process(&self, pid: usize) -> bool {
+        self.slots.iter().any(|slot| {
+            let ptr = slot.task.load(Ordering::Acquire);
+            if ptr.is_null() {
+                return false;
+            }
+            let task = unsafe { TaskVirtImpl::from_ptr(ptr) };
+            let guard = TaskStateGuard::new(task);
+            task.pid() == pid && guard.state() != TaskState::Running
+        })
+    }
+
     // C6-05 审核：OS 已把上下文保存到 K；U 可能正在调度器中，绝不解引用/修改其状态。
     pub(crate) fn begin(&self, cpu: usize, user: *mut (), pid: usize) -> &'static TaskVirtImpl {
         assert!(

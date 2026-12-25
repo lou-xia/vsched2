@@ -36,6 +36,12 @@ mod c7_tests;
 // C8-12 审核：继续复用 Task/TrapInfo mock；验证循环实际调用的公共核心逻辑。
 #[path = "c8-loop-tests.rs"]
 mod c8_tests;
+// C9-07 审核：仍复用同一 Task/TrapInfo mock，不为 idle 新建一套接口夹具。
+#[path = "c9-idle-tests.rs"]
+mod c9_tests;
+// C10-07 审核：生命周期测试继续复用现有 Task/队列夹具。
+#[path = "c10-lifecycle-tests.rs"]
+mod c10_tests;
 
 struct MockTask {
     locked: AtomicBool,

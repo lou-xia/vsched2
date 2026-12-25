@@ -54,8 +54,14 @@ impl TrapWaitQueue {
         task: &'static TaskVirtImpl,
         is_shadow: bool,
         interrupt: bool,
+        // C9-04 审核：内核专属 idle 只捕获无目标中断快照，Ready 不发布到普通队列。
+        is_idle: bool,
         publish_ready: impl FnOnce(&'static TaskVirtImpl),
     ) {
+        assert!(
+            !is_idle || (!is_shadow && interrupt),
+            "idle fault must be handled by OS"
+        );
         assert!(task.is_kernel() && task.context_type() == ContextType::Trap);
         let guard = TaskStateGuard::new(task);
         assert_eq!(
@@ -84,7 +90,9 @@ impl TrapWaitQueue {
         .expect("TrapWaitQueue is full");
         if !is_shadow && interrupt {
             guard.set_state(TaskState::Ready);
-            publish_ready(task);
+            if !is_idle {
+                publish_ready(task);
+            }
         }
         // C7-07 审核：submit 返回释放状态锁后，trap_entry 再唤醒固定 handler；避免双任务锁。
     }

@@ -297,6 +297,9 @@ impl StackHandler {
     /// 参数：
     /// - `thread_stack`: 代表线程栈，如果为 None，则不设置当前栈，否则将当前栈设置为 thread_stack。
     /// - `stack_status`: 代表当前栈的状态，0为空栈，1为非空栈。
+    // C8-14 审核：没有活动调用者；旧实现仅改 current_stack 就回收旧栈，未证明离栈。
+    // 停用保留供审核，新的恢复路径统一由 main_loop::run_task 交接 retired。
+    #[cfg(any())]
     pub(crate) fn get_thread_stack(
         &mut self,
         thread_stack: Option<&'static mut StackVirtImpl>,

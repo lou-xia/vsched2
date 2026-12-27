@@ -206,3 +206,54 @@ fn c8_entry_stack_scalar_handoff_and_retirement() {
     release(&mut pool);
     assert_eq!(freed.load(Ordering::Relaxed), 1);
 }
+
+// C8-15：显式模拟离栈安全点，不把“槽非空”变成自动回收的触发条件。
+#[test]
+fn c8_retired_reap_keeps_current_and_presave_and_allows_next_retirement() {
+    init();
+    let mut pool = StackHandler::new();
+    let (old, old_freed) = new_stack();
+    let old_ptr = old as *mut _ as usize;
+    pool.current_stack = Some(old);
+    pool.retire_current();
+    assert!(pool.free_stacks.is_empty());
+    let (active, active_freed) = new_stack();
+    let active_ptr = active as *mut _ as usize;
+    pool.current_stack = Some(active);
+    let (presave, presave_freed) = new_stack();
+    pool.trap_stack = Some(presave);
+    pool.reap_retired(); // 模拟已经在 active 上，不能归还 active 或 presave。
+    pool.reap_retired(); // 同一安全点重复清理是无操作。
+    assert!(pool.free_stacks.contains_key(&old_ptr));
+    assert_eq!(active_freed.load(Ordering::Relaxed), 0);
+    assert_eq!(presave_freed.load(Ordering::Relaxed), 0);
+    assert!(!pool.free_stacks.contains_key(&active_ptr));
+    pool.retire_current(); // 第二次退休前，上一次已由明确安全点消费。
+    pool.reap_retired();
+    release(&mut pool);
+    for freed in [old_freed, active_freed, presave_freed] {
+        assert_eq!(freed.load(Ordering::Relaxed), 1);
+    }
+}
+
+#[test]
+fn c8_retired_reap_on_full_pool_deallocates_only_retired() {
+    init();
+    let mut pool = StackHandler::new();
+    for _ in 0..STACK_POOL_SIZE {
+        let (stack, _) = new_stack();
+        pool.dealloc_stack(stack);
+    }
+    let (old, old_freed) = new_stack();
+    pool.current_stack = Some(old);
+    pool.retire_current();
+    let (active, active_freed) = new_stack();
+    pool.current_stack = Some(active);
+    assert_eq!(old_freed.load(Ordering::Relaxed), 0);
+    pool.reap_retired();
+    assert_eq!(old_freed.load(Ordering::Relaxed), 1);
+    assert_eq!(active_freed.load(Ordering::Relaxed), 0);
+    assert_eq!(pool.free_stacks.len(), STACK_POOL_SIZE);
+    release(&mut pool);
+    assert_eq!(active_freed.load(Ordering::Relaxed), 1);
+}

@@ -17,6 +17,7 @@
 | c9-idle-tests.rs | 复用同一 mock，检查 per-CPU 唯一登记/非法对象、idle 让权留槽/中断不入队、K 范围和睡眠前最终复查 |
 | c10-lifecycle-tests.rs | 复用 C2 mock，6 项检查隐藏预留/发布/注销/复用、并发分配、主次核顺序、重复构造及活跃引用残留；不模拟 OS 强制取消 |
 | c8-kernel-smoke/ | 独立静态链接测试内核，执行实际 S 态、调度循环、RV64 线程保存/恢复和栈上数据检查；不修改 OS 仓，不验证用户映射、动态 vDSO 加载或真实多核 |
+| c8-kernel-smoke/src/retired_test.rs | C8-15：复用 timer/sret 汇编，检查中断恢复后的 Ready、Pending/Yield、Pending/JustBlock、Pending/Block 返回后立即恢复 Thread；旧代码可复现单槽非空 panic |
 | check-c2-state-access.py | C2 原始状态访问与旧接口回归审计；不是 Rust 语义证明 |
 | c1-vdso-check/ | 独立 vDSO 生成器，供各阶段共用；与主仓 helper 一起固定到原上游 rosy233333 的 dca791d（已合并 PR #16） |
 | check-c2-vdso.py | 复核 Task 注册顺序与动态 ELF/wrapper 偏移；--c5 检查两个 unsafe 接口；--c6 检查 K API 和内部恢复符号；--c7 检查固定 handler/完成 API 及三项 TrapInfo vtable |
@@ -34,6 +35,10 @@ python3 scripts/code-check/run-checks.py c10
 
 C9 同样复用 --vdso 检查新 idle 导出和生成 API。`c9 --kernel-smoke` 给 c8-kernel-smoke 启用 c9-idle 功能：首次 Thread、最终复查撤销睡眠、idle 主动让权/恢复、两次真实定时 trap/handler/sret 及工作选择。默认不启用该功能，原 C8 路径仍可回归；不另建测试 OS 仓。
 
+C9-11 补修使用 `c9 --kernel-smoke --idle-coroutine`：相同路径改用初始 Coroutine，不预分配 idle 线程栈，检查只 poll 一次、随后 Thread 让权/Trap 恢复；两种入口均检查进入 trap 快照回调、handler 和普通任务时 sleeping 已清零。日志带 `-idle-coroutine` 后缀，不覆盖原 Thread 用例；该开关也可配合 c10 的内核冒烟。
+
 C10 的 --vdso 继续检查五个生命周期 API 的原签名及偏移；`c10 --kernel-smoke` 启用 c10-lifecycle，先以测试 UserData 别名执行 process_init → user_init 两次 → process_drop，核对无用户栈提前分配、当前任务不变、VSpace 登记引用只释放一次，再继续 C9 idle 场景。该别名不是实际用户页表，副核启动顺序只由主机辅助结构测试覆盖。
+
+`python3 scripts/code-check/run-checks.py c8 --stack-smoke` 专测延迟回收，复用同一最小内核和 timer 向量；CPU_NUM=1/4 各跑一个 hart，检查四个分支和总 PASS。它与 `--kernel-smoke` 分开运行，避免误以为同一次也跑了原 idle/生命周期场景。主机测试另检查离栈后消费、重复 reap 无操作、当前栈/预保存栈不回收及空闲池满时只释放旧 retired。
 
 默认输出到 /tmp/vsched2-code-check；需要已安装工具链和缓存依赖。--vdso 的 PATH 需包含 riscv64-linux-musl-ld。默认测试只证明列出的库内行为；可选内核冒烟额外验证一条真实内核切换路径，仍不代替 OS 适配、用户/内核双映射和多核并发验收。c1 子命令在当前代码上筛选 IRQ 测试，不回退到历史 C1 代码。文档检查脚本仍可单独运行。

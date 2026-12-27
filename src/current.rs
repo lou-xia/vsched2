@@ -35,7 +35,8 @@ vvar_data! {
     CURRENT_TASK: [AtomicPtr<()>; CPU_NUM],
     /// 指示每个核心是否将要或正在休眠，实现为perCPU的共享数据。
     ///
-    /// C9-06 审核：idle 最后复查前登记；有工作、等待返回或 trap 后清除。
+    /// C9-06/10 审核：idle 最后复查前登记；有工作则撤销，trap_entry 开头清除；
+    /// 等待后的清零仅兜底没有进入 trap 的返回，不能承担 handler/下一任务前的清零。
     /// 不用于决定 trap 归属（由 CURRENT_TASK 判定），不发送主动 IPI；依赖有效周期时钟。
     IS_SLEEPING: [AtomicBool; CPU_NUM],
     /// 当前位于用户态或内核态，实现为perCPU的共享数据。

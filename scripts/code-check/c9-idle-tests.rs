@@ -17,11 +17,10 @@ fn c9_idle_registration_is_local_unique_and_validated() {
     TaskStateGuard::new(task).set_state(TaskState::Ready);
     assert!(!slots.register(2, task.to_ptr().cast_mut(), 0));
     assert!(!slots.register(0, core::ptr::null_mut(), 0));
-    for kind in [ContextType::Coroutine, ContextType::Trap] {
-        let invalid = MockTask::new(kind).task();
-        TaskStateGuard::new(invalid).set_state(TaskState::Ready);
-        assert!(!slots.register(0, invalid.to_ptr().cast_mut(), 0));
-    }
+    // C9-11 审核：只拒绝伪造初始 Trap，不再把合法 Coroutine 入口当成非法 idle。
+    let invalid = MockTask::new(ContextType::Trap).task();
+    TaskStateGuard::new(invalid).set_state(TaskState::Ready);
+    assert!(!slots.register(0, invalid.to_ptr().cast_mut(), 0));
     let user = MockTask::new(ContextType::Thread);
     user.kernel.store(false, Ordering::Relaxed);
     TaskStateGuard::new(user.task()).set_state(TaskState::Ready);
@@ -46,6 +45,24 @@ fn c9_idle_registration_is_local_unique_and_validated() {
     assert!(core::ptr::eq(slots.ready(1), other));
     assert!(core::ptr::eq(slots.ready(0), task));
     assert!(!IdleTasks::<2>::new().contains(task.to_ptr()));
+}
+
+#[test]
+fn c9_idle_coroutine_can_register_and_be_selected_without_a_thread_stack() {
+    init();
+    let slots = IdleTasks::<1>::new();
+    let idle = MockTask::new(ContextType::Coroutine).task();
+    TaskStateGuard::new(idle).set_state(TaskState::Ready);
+    assert!(slots.register(0, idle.to_ptr().cast_mut(), 0));
+    assert!(core::ptr::eq(slots.ready(0), idle));
+    assert_eq!(idle.context_type(), ContextType::Coroutine);
+    // C9-11 审核：mock 未分配线程栈；真实首次 poll/恢复由同一 QEMU 用例验证。
+    assert!(idle.thread_stack().is_null());
+    assert_eq!(idle.get_irq_state(), 0);
+    TaskStateGuard::new(idle).set_state(TaskState::Running);
+    TaskStateGuard::new(idle).set_action(SchedAction::Yield);
+    slots.finish_yield(0, idle);
+    assert!(core::ptr::eq(slots.ready(0), idle));
 }
 
 #[test]

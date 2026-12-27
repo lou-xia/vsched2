@@ -733,7 +733,8 @@ pub extern "C" fn trap_handler(_reserved: *const ()) {
     }
 }
 
-/// OS 使用 idle_entry 创建 pid=0、Ready/Thread 内核任务后，在启动调度前登记。
+/// OS 使用 idle_entry 创建 pid=0、Ready 的内核任务后，在启动调度前登记。
+/// C9-08 审核：同步入口初始 Thread；也允许 Future 包装该不返回入口、初始 Coroutine。
 /// C9-01 审核：每 CPU 唯一、不能与 K/handler 重叠；有效未入队对象保活到 CPU 下线。
 /// 启动阶段串行登记，不提供注销；用户映射/非法参数/重复登记返回 false。
 #[cfg(feature = "vdso_only")]
@@ -751,13 +752,15 @@ pub extern "C" fn register_idle_task(cpu_id: usize, task: *mut ()) -> bool {
     crate::current::IDLE_TASKS.register(cpu_id, task, IrqVirtImpl::disable())
 }
 
-/// 本 CPU 没有合格工作时的内核入口；OS 为它创建 Thread，并通过 register_idle_task 登记。
-/// C9-03/06 审核：首次包装在真实任务栈上调用 resume_current_thread 后进入此函数。
+/// 本 CPU 没有合格工作时的内核入口；OS 创建任务后通过 register_idle_task 登记。
+/// C9-03/08 审核：Thread 首次包装先调用 resume_current_thread；Coroutine 初次 poll
+/// 直接进入本函数，不要求独立栈。内部让权/中断后恢复原 Thread/Trap，不重复 poll。
 /// 无资源锁跨等待；不发送 IPI，OS 必须保持可唤醒的定时源有效。自身不可发起业务等待或退出。
 #[cfg(feature = "vdso_only")]
 #[unsafe(no_mangle)]
 pub extern "C" fn idle_entry() -> ! {
-    crate::main_loop::idle_loop()
+    // C9-09 审核：等待循环属于 idle 任务内部，main_loop 只负责调度交接。
+    crate::idle::idle_loop()
 }
 
 /// 获取当前任务指针

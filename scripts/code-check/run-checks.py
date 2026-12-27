@@ -26,9 +26,15 @@ def main():
     parser.add_argument("stage", choices=["c1", "c2", "c3", "c4", "c5", "c6", "c7", "c8", "c9", "c10"])
     parser.add_argument("--full", action="store_true", help="also run static audit and extra targets")
     parser.add_argument("--vdso", action="store_true", help="also link vDSO and generate wrapper")
-    parser.add_argument("--kernel-smoke", action="store_true", help="C8-C10: boot the minimal RISC-V kernel in QEMU")
+    smoke = parser.add_mutually_exclusive_group()
+    smoke.add_argument("--kernel-smoke", action="store_true", help="C8-C10: boot the minimal RISC-V kernel in QEMU")
+    smoke.add_argument("--stack-smoke", action="store_true", help="C8-C10: run timer/sret retirement regression")
+    # C9-11：沿用相同用例/构建缓存；只切换首次 idle 的上下文，不新增验证入口。
+    parser.add_argument("--idle-coroutine", action="store_true", help="C9-C10 --kernel-smoke: create idle with Coroutine context")
     parser.add_argument("--output-root", type=Path, default=Path("/tmp/vsched2-code-check"))
     args = parser.parse_args()
+    if args.idle_coroutine and (not args.kernel_smoke or args.stage not in {"c9", "c10"}):
+        parser.error("--idle-coroutine requires c9/c10 --kernel-smoke")
     output = args.output_root.resolve()
     cargo = ["cargo", "+" + TOOLCHAIN]
     # C2-14 审核：旧矩阵和审计保留为可选项，不再增加每次验证的默认负担。
@@ -76,9 +82,9 @@ def main():
             run(cargo + ["check", "--offline", "--manifest-path", vdso / "libvsched2/Cargo.toml",
                          "--target", "riscv64gc-unknown-none-elf", "--target-dir",
                          output / "generated-api"], env=env)
-    if args.kernel_smoke:
+    if args.kernel_smoke or args.stack_smoke:
         if args.stage not in {"c8", "c9", "c10"}:
-            parser.error("--kernel-smoke requires c8, c9 or c10")
+            parser.error("--kernel-smoke/--stack-smoke requires c8, c9 or c10")
         # C8-12 审核：两种编译配置分别覆盖单核借栈/多核先离栈分支；QEMU 都只启动一个 hart。
         # 这不是 SMP 实际并发验收。必须检查 PASS 文本，不能只依靠 virt 退出码。
         for cpus in [1, 4]:
@@ -86,20 +92,33 @@ def main():
             build = cargo + ["build", "--offline", "--locked", "--manifest-path",
                 "scripts/code-check/c8-kernel-smoke/Cargo.toml", "--target",
                 "riscv64gc-unknown-none-elf", "--target-dir", output / "kernel-smoke"]
-            if args.stage == "c9":
+            if args.stack_smoke:
+                # C8-15：沿用同一最小内核、构建缓存、timer 汇编和超时检查。
+                build += ["--features", "c8-retired-stack"]
+            elif args.stage == "c9":
                 build += ["--features", "c9-idle"]
-            if args.stage == "c10":
+            elif args.stage == "c10":
                 build += ["--features", "c10-lifecycle"]
+            if args.idle_coroutine:
+                build += ["--features", "c9-idle-coroutine"]
             run(build, env=env)
             kernel = output / "kernel-smoke/riscv64gc-unknown-none-elf/debug/c8-kernel-smoke"
             command = ["qemu-system-riscv64", "-machine", "virt", "-m", "128M", "-smp", "1",
                 "-nographic", "-bios", "default", "-kernel", str(kernel)]
             result = subprocess.run(command, capture_output=True, timeout=20, check=True)
             log = (result.stdout + result.stderr).decode(errors="replace")
-            (output / f"{args.stage}-kernel-smoke-cpu{cpus}.log").write_text(log)
+            case = "c8-retired-stack" if args.stack_smoke else args.stage
+            if args.idle_coroutine:
+                case += "-idle-coroutine"
+            (output / f"{case}-kernel-smoke-cpu{cpus}.log").write_text(log)
             stage = args.stage.upper()
-            assert f"{stage} KERNEL SMOKE PASS" in log and "KERNEL SMOKE FAIL" not in log, log
-            print(f"{stage} QEMU kernel smoke PASS (CPU_NUM={cpus}, one active hart)", flush=True)
+            marker = "C8 RETIRED STACK SMOKE PASS" if args.stack_smoke else f"{stage} KERNEL SMOKE PASS"
+            assert marker in log and "KERNEL SMOKE FAIL" not in log, log
+            if args.stack_smoke:
+                assert all(f"C8 retired branch {i} PASS" in log for i in range(4)), log
+            if args.idle_coroutine:
+                assert "C9 idle Coroutine first poll" in log, log
+            print(f"{case} QEMU kernel smoke PASS (CPU_NUM={cpus}, one active hart)", flush=True)
     return 0
 
 

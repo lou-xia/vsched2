@@ -10,8 +10,12 @@ vsched2 = { path = "../../..", features = ["vdso_only"] }
 # C9-07 审核：同一最小内核可选 idle/定时 trap 场景，默认仍保留 C8 协作式回归。
 [features]
 c9-idle = []
+# C9-11：复用相同 idle/定时路径，只把首次入口改为 Coroutine，不预分配 idle 线程栈。
+c9-idle-coroutine = ["c9-idle"]
 # C10-07：先执行生命周期 API 核验，再走已验证的 idle/定时路径。
 c10-lifecycle = ["c9-idle"]
+# C8-15：复用已有 timer/sret 测试 OS，专测恢复中的 poll 返回和下一次退休。
+c8-retired-stack = ["c9-idle"]
 
 [profile.dev]
 panic = "abort"

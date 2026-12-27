@@ -14,6 +14,8 @@ use vsched2::*;
 mod idle_test;
 #[cfg(feature = "c10-lifecycle")]
 mod lifecycle_test;
+#[cfg(feature = "c8-retired-stack")]
+mod retired_test;
 
 #[link_section = ".test_vvar"]
 #[used] // 地址由库的 ELF/VVAR 定位协议访问，不能被优化器按“无普通读取”移除。
@@ -187,6 +189,11 @@ impl Task for KernelTask {
         assert!(self.locked.swap(false, Ordering::Release));
     }
     fn priority(&self) -> isize {
+        // C8-15：先服务并确认 timer，再恢复被打断任务；业务任务不与 handler 同优先级。
+        #[cfg(feature = "c8-retired-stack")]
+        if self.id != 4 {
+            return HIGHEST_PRIORITY + 1;
+        }
         HIGHEST_PRIORITY
     }
     fn context_type(&self) -> ContextType {
@@ -225,6 +232,10 @@ impl Task for KernelTask {
         }
     }
     fn restore_trap_context(&self) {
+        #[cfg(feature = "c8-retired-stack")]
+        if core::ptr::eq(self, &A) {
+            retired_test::restore_target();
+        }
         #[cfg(feature = "c9-idle")]
         if core::ptr::eq(self, &idle_test::IDLE) {
             idle_test::restore_idle();
@@ -233,6 +244,15 @@ impl Task for KernelTask {
     }
     fn poll(&self, _: &mut core::task::Context<'_>) -> Poll<isize> {
         assert!(!self.locked.load(Ordering::Relaxed));
+        // C9-11：只允许 idle 首次 poll；之后让权/中断必须恢复原在途调用栈。
+        #[cfg(feature = "c9-idle-coroutine")]
+        if core::ptr::eq(self, &idle_test::IDLE) {
+            return idle_test::poll_idle();
+        }
+        #[cfg(feature = "c8-retired-stack")]
+        if self.id == 1 {
+            return retired_test::poll();
+        }
         #[cfg(feature = "c9-idle")]
         if self.id == 1 {
             idle_test::work();
@@ -298,6 +318,12 @@ impl Task for KernelTask {
     }
     fn dealloc(&self) {
         assert_eq!(self.state.load(Ordering::Relaxed), TaskState::Exited as u8);
+        #[cfg(feature = "c8-retired-stack")]
+        if self.id == 1 {
+            assert_eq!(self.stack.load(Ordering::Relaxed), 0);
+            DROPS.fetch_add(1, Ordering::Relaxed);
+            return;
+        }
         assert_eq!(self.id, 2);
         DROPS.fetch_add(1, Ordering::Relaxed);
     }
@@ -400,7 +426,9 @@ extern "C" fn rust_start() -> ! {
     kernel_init_main(&ROOT_STACK as *const _ as *mut (), ROOT.ptr());
     #[cfg(feature = "c10-lifecycle")]
     lifecycle_test::check();
-    #[cfg(feature = "c9-idle")]
+    #[cfg(feature = "c8-retired-stack")]
+    retired_test::start();
+    #[cfg(all(feature = "c9-idle", not(feature = "c8-retired-stack")))]
     idle_test::start();
     #[cfg(not(feature = "c9-idle"))]
     {

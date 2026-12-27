@@ -95,6 +95,9 @@ pub extern "C" fn trap_entry(trap_type: usize, privilege: usize) -> ! {
     assert!(trap_type <= 2);
     crate::arch::assert_disable_irq("trap_entry");
     let cpu = SMPVirtImpl::cpu_id();
+    // C9-10 审核：trap 已结束本核等待；先于栈/TrapInfo 回调及任何下一任务清零。
+    // 不能等 idle 的 wait_irqs 返回，handler 或其它任务可能先运行且不再恢复 idle。
+    get_vvar_data!(IS_SLEEPING)[cpu].store(false, Ordering::Release);
     let from_user = !in_kernel();
     if trap_type != 2 {
         assert!(
@@ -133,7 +136,6 @@ pub extern "C" fn trap_entry(trap_type: usize, privilege: usize) -> ! {
         );
     }
     get_vvar_data!(IN_KERNEL)[cpu].store(true, Ordering::Release);
-    get_vvar_data!(IS_SLEEPING)[cpu].store(false, Ordering::Release);
     on_empty_stack(schedule_current_domain)
 }
 
@@ -333,46 +335,6 @@ pub extern "C" fn kschedule() -> usize {
     0
 }
 
-// C9-02/06 审核：只查看此核允许执行的工作；K Blocked 不把用户接收通知误作可执行工作。
-#[cfg(feature = "vdso_only")]
-fn idle_has_work() -> bool {
-    let ptr = current::SHADOW_TASKS.get(SMPVirtImpl::cpu_id());
-    let shadow = (!ptr.is_null()).then(|| unsafe { TaskVirtImpl::from_ptr(ptr) });
-    match kernel_scope(shadow) {
-        KernelScope::Shadow => true,
-        KernelScope::KernelOnly => {
-            get_kernel_scheduler().hightest_priority() <= crate::LOWEST_PRIORITY
-        }
-        KernelScope::Normal => get_vvar_data!(PROCESS_INFO_TABLE)
-            .highest_prio_process(0, get_vvar_data!(RECEIVE_QUEUES))
-            .is_some(),
-    }
-}
-
-// C9-03/06 审核：在真实 idle 栈上进行最终复查/等待；不得持任何资源锁睡眠。
-#[cfg(feature = "vdso_only")]
-pub(crate) fn idle_loop() -> ! {
-    IrqVirtImpl::disable();
-    let cpu = SMPVirtImpl::cpu_id();
-    assert!(in_kernel());
-    assert_eq!(
-        current::IDLE_TASKS.get(cpu).cast_const(),
-        get_current_task().to_ptr()
-    );
-    loop {
-        reap_stacks();
-        let sleeping = &get_vvar_data!(IS_SLEEPING)[cpu];
-        if !crate::idle::prepare_sleep(sleeping, idle_has_work) {
-            // 原位置保存成 Thread；返回本核时由 resume_current_thread 回收并保持 IRQ 关闭。
-            crate::api::yield_now();
-            continue;
-        }
-        crate::arch::wait_irqs();
-        sleeping.store(false, Ordering::Release);
-        // WFI 可无故返回；有 IRQ 则先走 trap 保存/handler/恢复，再到这里复查。
-    }
-}
-
 /// C8-03/12 审核：接收搬运合回调度循环；有界消费，不等待暂停的生产者/消费者。
 pub(crate) fn drain_receive(queue: &ReceiveQueue, scheduler: &Scheduler, pid: usize) -> usize {
     let Some(mut consumer) = queue.try_consumer() else {
@@ -517,6 +479,10 @@ pub(crate) extern "C" fn run_coroutine() -> ! {
     IrqVirtImpl::restore(task.get_irq_state());
     let result = task.poll(&mut cx);
     task.set_irq_state(IrqVirtImpl::disable());
+    // C8-13 审核：在途 poll 可能经 trap/sret 恢复，未经过 Thread 返回包装。
+    // 此刻已在该 poll 的实际栈上；回收上一轮已离开的调度栈，再发布/销毁任务，
+    // 统一覆盖 Ready 和全部 Pending action。不能挪到 restore_trap 前回收尚活动的栈。
+    reap_stacks();
     // C8-04 审核：协程中 resched 可暂存 Thread；正常 poll 返回后 OS 必须交还其栈/类型。
     assert_eq!(
         task.context_type(),

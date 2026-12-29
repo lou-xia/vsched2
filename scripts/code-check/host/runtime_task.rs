@@ -1,4 +1,4 @@
-//! RF-03/04：调用生产通知/池化 K 实现；只验证交接，不冒充真实用户 sret/SMP。
+//! RF-10：稳定通知、池化 K 和本域清理的原回归集，不冒充真实用户 sret/SMP。
 use super::{init, MockTask};
 
 #[test]

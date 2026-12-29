@@ -1,4 +1,4 @@
-//! C3-06 审核：借用 C2 的 Task/TrapInfo mock，不另建 OS 桩或验证框架。
+//! RF-10：就绪队列测试复用 task.rs 的 Task/TrapInfo mock，原用例完整保留。
 
 use super::{init, MockTask, MockTrap};
 use crate::{

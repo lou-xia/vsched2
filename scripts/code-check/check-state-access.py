@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""C2-11 审核：原始状态访问的回归检查，不代替动态测试或人工锁序审核。"""
+"""RF-10：最终状态访问回归检查，不代替动态测试或人工锁序审核。"""
 import re
 from pathlib import Path
 

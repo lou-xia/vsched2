@@ -1,4 +1,4 @@
-//! C8-12 审核：实际循环核心的局部测试；真实切栈另由 QEMU 冒烟验证。
+//! RF-10：调度循环局部测试全部保留；真实切栈另由 QEMU 冒烟验证。
 use super::{init, MockTask};
 use crate::{
     block_and_wake::{

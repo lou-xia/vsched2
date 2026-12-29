@@ -1,4 +1,4 @@
-//! C8-15：真实 timer→handler→sret→poll 返回→另一 Thread；不在测试侧代做 reap。
+//! RF-10：完整保留 timer→handler→sret→poll 返回四分支，不在测试侧代做 reap。
 use super::*;
 use core::task::Waker;
 
@@ -118,12 +118,12 @@ extern "C" fn checker() -> ! {
             _ => TaskState::Exited,
         };
         assert_eq!(A.state.load(Ordering::Relaxed), expected as u8);
-        let _ = writeln!(Uart, "C8 retired branch {phase} PASS");
+        let _ = writeln!(Uart, "retired branch {phase} PASS");
         CHECKED.fetch_add(1, Ordering::Relaxed);
         if phase == 3 {
             assert_eq!(DROPS.load(Ordering::Relaxed), 1);
             assert!(free_block_queue(BLOCK_ID.load(Ordering::Relaxed) as u32));
-            line("C8 RETIRED STACK SMOKE PASS");
+            line("RETIRED STACK SMOKE PASS");
             shutdown(true)
         }
         unsafe { *CHECKER_WAKE.0.get() = Some(current_task_waker()) };

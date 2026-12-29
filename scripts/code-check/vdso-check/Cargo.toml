@@ -1,5 +1,5 @@
 [package]
-name = "vsched2-c1-vdso-check"
+name = "vsched2-vdso-check"
 version = "0.1.0"
 edition = "2021"
 publish = false

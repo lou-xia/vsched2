@@ -1,4 +1,4 @@
-//! C10-07 审核：实际预留/发布/注销与启动检查；不模拟 OS 的跨域取消或页表回收。
+//! RF-10：进程预留/发布/注销与启动检查；不模拟 OS 的跨域取消或页表回收。
 use super::{init, MockTask};
 use crate::{
     block_and_wake::{

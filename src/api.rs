@@ -801,7 +801,7 @@ pub extern "C" fn configure_user_scheduler(pid: usize, cpu_start: usize, cpu_end
 /// RF-05：OS 注册 ShadowRuntime vtable 后、首次用户 trap 前，逐核启用池化 K。
 /// 必须在内核启动完成后调用，且所有旧 K 槽为空；函数不执行任务入口。
 /// 返回 false 表示旧协议已登记或 CPU 无效；实际分配失败沿用宿主失败策略。
-/// RF-06：库已维护区间和身份；OS 须先 configure_user_scheduler，用户 bootstrap 注册 TaskIdentity。
+/// RF-06/09：库已维护区间和身份；OS 须先 configure_user_scheduler，并在 Task 注册中提供 tid。
 /// 原始 PC、可用页和 CPU getter 是宿主契约，不会为未知/未适配用户程序自动授权迁移。
 #[cfg(feature = "vdso_only")]
 #[unsafe(no_mangle)]
@@ -850,7 +850,7 @@ pub extern "C" fn capture_user_continuation(saved: crate::UserContinuation) -> b
     if saved.epoch == 0 {
         return false;
     }
-    // RF-06：从本域已发布标量采样，不在内核调用用户 TaskIdentity/Task 方法。
+    // RF-06/09：从本域已发布标量采样，不在内核调用用户 Task::tid 或其它 Task 方法。
     let state = unsafe { get_user_data(&crate::schedule::user::USER_STATE, None) };
     if !state.enabled() {
         return false;

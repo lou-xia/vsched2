@@ -41,5 +41,5 @@ impl Drop for IrqGuard {
 
 // C2-11 审核：测试实现统一在 scripts/code-check，仍使用私有模块测试能力。
 #[cfg(test)]
-#[path = "../scripts/code-check/c1-irq-tests.rs"]
+#[path = "../scripts/code-check/host/irq.rs"]
 mod tests;

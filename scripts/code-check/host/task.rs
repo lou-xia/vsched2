@@ -1,4 +1,4 @@
-//! C2-11 审核：完整接口 mock 与状态交接测试；不是 OS 的寄存器恢复或跨域验证。
+//! RF-10：任务接口/状态测试及共用 mock；不是 OS 的寄存器恢复或跨域验证。
 
 use core::{
     sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, AtomicU8, AtomicUsize, Ordering},
@@ -23,28 +23,28 @@ std::thread_local! {
 static INIT: Once = Once::new();
 
 // C3-06 审核：新队列测试复用本文件的 mock，脚本仍统一从一次 cargo test 执行。
-#[path = "c3-queue-tests.rs"]
-mod c3_tests;
+#[path = "ready_queue.rs"]
+mod ready_queue_tests;
 
 // C6-09 审核：K 测试沿用同一套 Task/TrapInfo vtable，不重复初始化全局 mock。
-#[path = "c6-shadow-tests.rs"]
-mod c6_tests;
+#[path = "shadow.rs"]
+mod shadow_tests;
 
 // C7-08 审核：沿用已注册的 Task/TrapInfo vtable，测试实际 handler/完成辅助函数。
-#[path = "c7-trap-tests.rs"]
-mod c7_tests;
+#[path = "trap.rs"]
+mod trap_tests;
 // C8-12 审核：继续复用 Task/TrapInfo mock；验证循环实际调用的公共核心逻辑。
-#[path = "c8-loop-tests.rs"]
-mod c8_tests;
+#[path = "scheduling_loop.rs"]
+mod scheduling_loop_tests;
 // C9-07 审核：仍复用同一 Task/TrapInfo mock，不为 idle 新建一套接口夹具。
-#[path = "c9-idle-tests.rs"]
-mod c9_tests;
+#[path = "idle.rs"]
+mod idle_tests;
 // C10-07 审核：生命周期测试继续复用现有 Task/队列夹具。
-#[path = "c10-lifecycle-tests.rs"]
-mod c10_tests;
+#[path = "process.rs"]
+mod process_tests;
 
 // RF-03/04：使用同一组 Task vtable，新增测试仍从原验证入口运行。
-#[path = "runtime-task-tests.rs"]
+#[path = "runtime_task.rs"]
 mod runtime_tests;
 
 pub(crate) struct MockTask {
@@ -195,6 +195,10 @@ impl Task for MockTask {
     fn dealloc(&self) {
         assert!(!self.locked.load(Ordering::Relaxed));
     }
+    // RF-09：测试对象保活到进程结束，地址可作为本测试内非零且不复用的任务号。
+    fn tid(&self) -> usize {
+        self.address()
+    }
 }
 
 struct MockTrap {
@@ -270,6 +274,7 @@ pub(crate) fn init() {
             MockTask::set_irq_state as *const () as usize,
             MockTask::get_irq_state as *const () as usize,
             MockTask::dealloc as *const () as usize,
+            MockTask::tid as *const () as usize, // RF-09：追加第 21 槽，保持原槽顺序。
         );
         // C7-02 审核：删除第四项动态工厂，生成的 vtable 必须同步重建。
         init_vtable_TrapInfo(
@@ -283,6 +288,18 @@ pub(crate) fn init() {
             MockUserData::get_user_addr as *const () as usize,
         );
     });
+}
+
+#[test]
+fn task_tid_is_stable_and_uses_the_task_vtable() {
+    init();
+    let first = MockTask::new(ContextType::Coroutine).task();
+    let second = MockTask::new(ContextType::Thread).task();
+    let tid = first.tid();
+    assert_ne!(tid, 0);
+    assert_ne!(tid, second.tid());
+    first.set_pid(3);
+    assert_eq!(first.tid(), tid, "execution pid must not change task identity");
 }
 
 #[test]

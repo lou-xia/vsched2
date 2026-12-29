@@ -1,4 +1,4 @@
-//! C4-07 审核：只验证栈池数据交接，不切换真实 sp/sscratch，不模拟完整 OS。
+//! RF-10：栈池交接测试归入最终主机测试集，不切换真实 sp/sscratch 或模拟完整 OS。
 
 use crate::{init_vtable_Stack, stack::StackHandler, Stack, StackVirtImpl, STACK_POOL_SIZE};
 use core::sync::atomic::{AtomicUsize, Ordering};

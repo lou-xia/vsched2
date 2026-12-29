@@ -1,4 +1,4 @@
-//! C2-11 审核：迁入统一代码测试目录，原 C1 IRQ mock 行为保持不变。
+//! RF-10：IRQ 配对测试归入最终主机测试集，保留原断言。
 // C1 审核：覆盖 IRQ 设计「验证」的状态配对和用户 no-op；不是 OS 真机测试。
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 

@@ -278,5 +278,5 @@ impl Default for ReceiveQueues {
 
 // C5-07 审核：测试沿用统一目录及一次 cargo test，不映射真实 VVAR。
 #[cfg(test)]
-#[path = "../../scripts/code-check/c5-receive-tests.rs"]
+#[path = "../../scripts/code-check/host/receive_queue.rs"]
 mod tests;

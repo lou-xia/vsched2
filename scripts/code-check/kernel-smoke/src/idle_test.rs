@@ -1,4 +1,4 @@
-//! C9-07 审核：最小测试 OS 的定时 trap/sret 适配；不属于库的通用 trap ABI。
+//! RF-10：保留 Thread/Coroutine idle 的定时 trap/sret 用例，不属于库的通用 trap ABI。
 use super::*;
 
 pub(super) static IDLE: KernelTask = KernelTask::new(3, TaskState::Ready);
@@ -47,7 +47,7 @@ impl TrapInfo for TestTrap {
 }
 
 // 首次 Thread 使用与真实 OS 相同的返回包装；handler 保持 IRQ 关闭。
-#[cfg(not(feature = "c9-idle-coroutine"))]
+#[cfg(not(feature = "idle-coroutine"))]
 extern "C" fn idle_boot() -> ! {
     resume_current_thread();
     line("C9 idle first entry");
@@ -55,7 +55,7 @@ extern "C" fn idle_boot() -> ! {
 }
 
 // C9-11：不调用 Thread 首次包装、不分配独立栈，实际使用 run_coroutine 的活动空栈。
-#[cfg(feature = "c9-idle-coroutine")]
+#[cfg(feature = "idle-coroutine")]
 pub(super) fn poll_idle() -> Poll<isize> {
     assert_eq!(
         IDLE.phase.fetch_add(1, Ordering::Relaxed), 0,
@@ -68,7 +68,7 @@ pub(super) fn poll_idle() -> Poll<isize> {
     let flags: usize;
     unsafe { asm!("csrr {}, sstatus", out(reg) flags) };
     assert_eq!(flags & 2, 0, "idle first poll must keep IRQ disabled");
-    line("C9 idle Coroutine first poll");
+    line("idle Coroutine first poll");
     idle_body()
 }
 
@@ -95,7 +95,7 @@ pub(super) fn init_thread(task: &KernelTask, entry: extern "C" fn() -> !) {
 
 pub(super) fn start() -> ! {
     line("C9 idle/timer smoke starting");
-    #[cfg(not(feature = "c9-idle-coroutine"))]
+    #[cfg(not(feature = "idle-coroutine"))]
     init_thread(&IDLE, idle_boot);
     init_thread(&HANDLER, handler_boot);
     init_vtable_TrapInfo(
@@ -151,7 +151,7 @@ pub(super) fn work() -> ! {
     assert!(RESTORES.load(Ordering::Relaxed) >= 1);
     assert!(!IN_FLIGHT.load(Ordering::Acquire));
     assert!(PRE_SLEEP_WORK.load(Ordering::Acquire));
-    #[cfg(feature = "c9-idle-coroutine")]
+    #[cfg(feature = "idle-coroutine")]
     assert_eq!(IDLE.phase.load(Ordering::Relaxed), 1, "idle was repolled");
     assert_eq!(IDLE.state.load(Ordering::Relaxed), TaskState::Ready as u8);
     assert_eq!(
@@ -159,10 +159,10 @@ pub(super) fn work() -> ! {
         TaskState::Blocked as u8
     );
     line("C9 idle restored, second timer published work, work selected");
-    #[cfg(not(feature = "c10-lifecycle"))]
-    line("C9 KERNEL SMOKE PASS");
-    #[cfg(feature = "c10-lifecycle")]
-    line("C10 KERNEL SMOKE PASS");
+    #[cfg(not(feature = "lifecycle"))]
+    line("IDLE SMOKE PASS");
+    #[cfg(feature = "lifecycle")]
+    line("LIFECYCLE SMOKE PASS");
     shutdown(true)
 }
 
@@ -208,12 +208,12 @@ pub(super) unsafe extern "C" fn timer_vector() -> ! {
 }
 extern "C" fn timer_saved(frame: *const [usize; 34]) -> ! {
     // C8-15：沿用同一整数现场汇编；回收专项使用独立现场/处理逻辑，不另抄一套向量。
-    #[cfg(feature = "c8-retired-stack")]
+    #[cfg(feature = "retired-stack")]
     super::retired_test::timer_saved(frame);
-    #[cfg(not(feature = "c8-retired-stack"))]
+    #[cfg(not(feature = "retired-stack"))]
     timer_saved_idle(frame)
 }
-#[cfg(not(feature = "c8-retired-stack"))]
+#[cfg(not(feature = "retired-stack"))]
 fn timer_saved_idle(frame: *const [usize; 34]) -> ! {
     let cause: usize;
     unsafe {

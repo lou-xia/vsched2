@@ -1,4 +1,4 @@
-//! C6-09 审核：只验证生产 K/TrapItem 的状态和身份交接，不执行 CSR、sret 或 OS handler。
+//! RF-10：绑定 K/TrapItem 测试保留，不执行 CSR、sret 或 OS handler。
 
 use super::{init, MockTask};
 use crate::{

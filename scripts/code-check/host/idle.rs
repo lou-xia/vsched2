@@ -1,4 +1,4 @@
-//! C9-07 审核：登记/专属交接/睡眠复查测试；硬件等待另由同一最小内核验证。
+//! RF-10：idle 登记/专属交接/睡眠复查测试；硬件等待另由最小内核验证。
 use super::{init, MockTask};
 use crate::{
     idle::{prepare_sleep, IdleTasks},

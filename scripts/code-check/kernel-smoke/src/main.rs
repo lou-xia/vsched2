@@ -1,4 +1,4 @@
-//! C8-12 审核：真实 S 态、真实调度循环和真实线程保存/恢复的最小内核，不模拟用户路径。
+//! RF-10：最终 QEMU 测试共用最小内核，保留真实 S 态切栈/恢复，不模拟用户路径。
 #![no_std]
 #![no_main]
 use core::{
@@ -10,11 +10,11 @@ use core::{
     task::Poll,
 };
 use vsched2::*;
-#[cfg(feature = "c9-idle")]
+#[cfg(feature = "idle")]
 mod idle_test;
-#[cfg(feature = "c10-lifecycle")]
+#[cfg(feature = "lifecycle")]
 mod lifecycle_test;
-#[cfg(feature = "c8-retired-stack")]
+#[cfg(feature = "retired-stack")]
 mod retired_test;
 
 #[link_section = ".test_vvar"]
@@ -190,7 +190,7 @@ impl Task for KernelTask {
     }
     fn priority(&self) -> isize {
         // C8-15：先服务并确认 timer，再恢复被打断任务；业务任务不与 handler 同优先级。
-        #[cfg(feature = "c8-retired-stack")]
+        #[cfg(feature = "retired-stack")]
         if self.id != 4 {
             return HIGHEST_PRIORITY + 1;
         }
@@ -232,11 +232,11 @@ impl Task for KernelTask {
         }
     }
     fn restore_trap_context(&self) {
-        #[cfg(feature = "c8-retired-stack")]
+        #[cfg(feature = "retired-stack")]
         if core::ptr::eq(self, &A) {
             retired_test::restore_target();
         }
-        #[cfg(feature = "c9-idle")]
+        #[cfg(feature = "idle")]
         if core::ptr::eq(self, &idle_test::IDLE) {
             idle_test::restore_idle();
         }
@@ -245,19 +245,19 @@ impl Task for KernelTask {
     fn poll(&self, _: &mut core::task::Context<'_>) -> Poll<isize> {
         assert!(!self.locked.load(Ordering::Relaxed));
         // C9-11：只允许 idle 首次 poll；之后让权/中断必须恢复原在途调用栈。
-        #[cfg(feature = "c9-idle-coroutine")]
+        #[cfg(feature = "idle-coroutine")]
         if core::ptr::eq(self, &idle_test::IDLE) {
             return idle_test::poll_idle();
         }
-        #[cfg(feature = "c8-retired-stack")]
+        #[cfg(feature = "retired-stack")]
         if self.id == 1 {
             return retired_test::poll();
         }
-        #[cfg(feature = "c9-idle")]
+        #[cfg(feature = "idle")]
         if self.id == 1 {
             idle_test::work();
         }
-        #[cfg(feature = "c9-idle")]
+        #[cfg(feature = "idle")]
         if self.id == 2 {
             return idle_test::before_sleep_work();
         }
@@ -292,7 +292,7 @@ impl Task for KernelTask {
             (1, 1) => {
                 step(4, "A: selected again");
                 assert_eq!(DROPS.load(Ordering::Relaxed), 1);
-                line("C8 KERNEL SMOKE PASS");
+                line("COOPERATIVE SMOKE PASS");
                 shutdown(true)
             }
             _ => panic!("unexpected poll"),
@@ -318,7 +318,7 @@ impl Task for KernelTask {
     }
     fn dealloc(&self) {
         assert_eq!(self.state.load(Ordering::Relaxed), TaskState::Exited as u8);
-        #[cfg(feature = "c8-retired-stack")]
+        #[cfg(feature = "retired-stack")]
         if self.id == 1 {
             assert_eq!(self.stack.load(Ordering::Relaxed), 0);
             DROPS.fetch_add(1, Ordering::Relaxed);
@@ -326,6 +326,10 @@ impl Task for KernelTask {
         }
         assert_eq!(self.id, 2);
         DROPS.fetch_add(1, Ordering::Relaxed);
+    }
+    // RF-09：测试场景编号包含 ROOT=0，身份号整体加一，遵守非零 tid 约定。
+    fn tid(&self) -> usize {
+        self.id + 1
     }
 }
 
@@ -373,7 +377,7 @@ unsafe extern "C" fn restore(_ctx: *const usize) -> ! {
 
 #[no_mangle]
 extern "C" fn rust_start() -> ! {
-    line("C8 kernel smoke starting");
+    line("kernel smoke starting");
     let _ = writeln!(
         Uart,
         "test VVAR=0x{:x} size=0x{:x}",
@@ -418,19 +422,20 @@ extern "C" fn rust_start() -> ! {
         addr!(KernelTask::set_irq_state),
         addr!(KernelTask::get_irq_state),
         addr!(KernelTask::dealloc),
+        addr!(KernelTask::tid), // RF-09：与生产 Task 的第 21 槽一致。
     );
     ROOT_STACK
         .top
         .store(BOOT_STACK.0.get() as usize + 2097152, Ordering::Relaxed);
     Platform::disable();
     kernel_init_main(&ROOT_STACK as *const _ as *mut (), ROOT.ptr());
-    #[cfg(feature = "c10-lifecycle")]
+    #[cfg(feature = "lifecycle")]
     lifecycle_test::check();
-    #[cfg(feature = "c8-retired-stack")]
+    #[cfg(feature = "retired-stack")]
     retired_test::start();
-    #[cfg(all(feature = "c9-idle", not(feature = "c8-retired-stack")))]
+    #[cfg(all(feature = "idle", not(feature = "retired-stack")))]
     idle_test::start();
-    #[cfg(not(feature = "c9-idle"))]
+    #[cfg(not(feature = "idle"))]
     {
         assert!(push_task(A.ptr()));
         assert!(push_task(B.ptr()));
@@ -477,6 +482,6 @@ fn shutdown(success: bool) -> ! {
 }
 #[panic_handler]
 fn panic(info: &core::panic::PanicInfo<'_>) -> ! {
-    let _ = writeln!(Uart, "C8 KERNEL SMOKE FAIL: {info}");
+    let _ = writeln!(Uart, "KERNEL SMOKE FAIL: {info}");
     shutdown(false)
 }

@@ -1,4 +1,4 @@
-//! C5-07 审核：复用库内测试入口；伪 task 地址只作标识，任何解引用都会是错误。
+//! RF-10：接收队列测试复用库内入口；伪 task 地址只作标识，任何解引用都会是错误。
 
 use super::*;
 use std::{sync::Barrier, thread, vec::Vec};

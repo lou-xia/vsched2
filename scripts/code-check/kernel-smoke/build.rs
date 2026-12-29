@@ -1,5 +1,5 @@
 fn main() {
-    // C8-12 审核：独立测试内核，只为本包设置链接脚本，不影响库或 OS 仓。
+    // RF-10：沿用同一测试内核的链接约定，不影响库或 OS 仓。
     println!(
         "cargo:rustc-link-arg=-T{}/kernel.ld",
         std::env::var("CARGO_MANIFEST_DIR").unwrap()

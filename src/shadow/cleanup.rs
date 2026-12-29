@@ -66,7 +66,7 @@ impl TaskCleanup {
 pub(crate) unsafe fn cleanup(record: *const TaskCleanup) -> isize {
     use crate::{
         current::{BLOCK_QUEUES, USER_SCHEDULER},
-        SMPVirtImpl, Task, TaskIdentity, TaskIdentityVirtImpl, TaskVirtImpl, SMP,
+        SMPVirtImpl, Task, TaskVirtImpl, SMP,
     };
     use vdso_helper::get_vvar_data;
     let Some(record) = (unsafe { record.as_ref() }) else {
@@ -93,10 +93,8 @@ pub(crate) unsafe fn cleanup(record: *const TaskCleanup) -> isize {
             return -3;
         }
         let task = unsafe { TaskVirtImpl::from_ptr(ptr) };
-        if task.is_kernel()
-            || task.pid() != pid
-            || unsafe { TaskIdentityVirtImpl::from_ptr(ptr) }.tid() != target.tid
-        {
+        // RF-09：在所属域通过统一 Task 接口核对身份。
+        if task.is_kernel() || task.pid() != pid || task.tid() != target.tid {
             return -2;
         }
         let result = remove_task(

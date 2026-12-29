@@ -1,4 +1,4 @@
-//! C7-08 审核：复用 C2 mock，验证实际登记/等待/消费/完成逻辑，不模拟硬件或 OS 调度。
+//! RF-10：trap 服务测试复用 task.rs 的 mock，验证真实登记/等待/消费/完成逻辑。
 
 use super::{init, MockTask, MockTrap};
 use crate::{

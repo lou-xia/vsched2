@@ -53,17 +53,17 @@ pub use api::*;
 pub use current::VvarData;
 pub use interface::*;
 
-// C2-11 审核：主机测试夹具与验证脚本集中到 scripts/code-check，不进入 vDSO 生成物。
+// C2-11/RF-10：主机用例按功能归入 scripts/code-check/host，不进入 vDSO 生成物。
 #[cfg(test)]
 extern crate std;
 #[cfg(test)]
-#[path = "../scripts/code-check/c2-task-tests.rs"]
-mod c2_tests;
+#[path = "../scripts/code-check/host/task.rs"]
+mod task_tests;
 
 // C4-07 审核：栈测试仍放在统一目录，只在主机测试中注册 Stack mock，不进入 vDSO。
 #[cfg(test)]
-#[path = "../scripts/code-check/c4-stack-tests.rs"]
-mod c4_tests;
+#[path = "../scripts/code-check/host/stack.rs"]
+mod stack_tests;
 
 // /// 获得ra寄存器的值，测试用
 // #[macro_export]

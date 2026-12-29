@@ -54,7 +54,7 @@
 |---|---|---|---|---|---|---|---|---|
 | Q-076 | P1 | `state`/`set_state`/`set_action` 的无锁调用如何收敛到“必须持有状态锁”的契约？ | 接口 | Task/状态锁/并发 | 新约定要求调用方持有 `state_lock`；当前实现中当前任务、trap 入口等路径仍直接调用，需逐项审计/改造 | C2/C10 | [OS 契约](analysis/scheduler-refactor/os-contract.md)、[设计·任务模型](design/task-model/design.md) | open |
 | Q-080 | P1 | 活跃 K 的恢复、替换、废弃如何与完成/取消及多核关闭交接？ | 生命周期 | exit/exec/致命信号/K 复用 | 已确认稳定身份与请求关联、唯一现场处置、本域安全清理及进程级终止/exec 交接原则；具体完成/清理/关闭接口待细化，当前 complete_trap/process_drop 尚无这些能力 | 活跃现场退出/exec/致命信号适配 | [实施问题 R-010](plans/0003-scheduler-refactor/实现过程问题记录.md#r-010-强制退出exec-与在途通知) | leaning |
-| Q-084 | P2 | 下一轮 K 脱离如何保证区间交接、按需创建和合格恢复？ | 设计 | 用户依赖/管道/wait/迁移 | 池化 K、区间标记、最终 ELF 窗口和身份/优先级发布已提供；OS 仍须配置 CPU getter、TaskIdentity 和 TLS/现场回调后才能启用，真实用户迁移未验收 | OS 接入和迁移验收，非基础内核回归 | [实施问题 R-023](plans/0003-scheduler-refactor/实现过程问题记录.md#r-023-绑定-k-的用户依赖与安全脱离) | leaning |
+| Q-084 | P2 | 下一轮 K 脱离如何保证区间交接、按需创建和合格恢复？ | 设计 | 用户依赖/管道/wait/迁移 | 池化 K、区间标记、最终 ELF 窗口和身份/优先级发布已提供；OS 仍须配置 CPU getter、Task::tid（21 项注册）和 TLS/现场回调后才能启用，真实用户迁移未验收 | OS 接入和迁移验收，非基础内核回归 | [实施问题 R-023](plans/0003-scheduler-refactor/实现过程问题记录.md#r-023-绑定-k-的用户依赖与安全脱离) | leaning |
 
 ### 共享数据与初始化
 

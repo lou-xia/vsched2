@@ -301,5 +301,5 @@ impl Default for SharedBlockQueues {
 
 // C5-13 审核：继续使用同一主机测试入口，覆盖共享等待、提前通知、计数与失败重投。
 #[cfg(test)]
-#[path = "../../scripts/code-check/c5-shared-tests.rs"]
+#[path = "../../scripts/code-check/host/shared_queue.rs"]
 mod tests;

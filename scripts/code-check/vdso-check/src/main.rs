@@ -1,4 +1,4 @@
-//! C1/C2 的独立 vDSO 构建入口，不读写任何 OS 仓的生成物。
+//! RF-10：最终测试集共用的 vDSO 构建器，不读写任何 OS 仓的生成物。
 //! C1 审核：本机缺少 sibling vdso_builder，提供等价的固定版本离线验证入口。
 //! 依据：doc/编译命令.md；运行方法与验证范围见 doc/plans/0003-scheduler-refactor/c1-irq.md。
 

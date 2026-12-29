@@ -341,5 +341,5 @@ impl Default for RequestRecord {
 }
 
 #[cfg(test)]
-#[path = "../../scripts/code-check/runtime-lifecycle-tests.rs"]
+#[path = "../../scripts/code-check/host/wait.rs"]
 mod tests;

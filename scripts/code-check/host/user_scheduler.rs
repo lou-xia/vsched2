@@ -1,4 +1,4 @@
-//! RF-06：使用生产标量状态检查路径交接；不把主机原子测试当作用户 sret 验收。
+//! RF-10：用户区间/身份/汇编测试使用生产代码，不把主机原子测试当作用户 sret 验收。
 use super::*;
 
 #[test]
@@ -103,7 +103,7 @@ fn controlled_entry_executes_real_assembly_and_keeps_nested_depth() {
 #[test]
 #[cfg(not(feature = "vdso_only"))]
 fn poll_return_gate_reestablishes_protection_before_returning_to_scheduler() {
-    use crate::c2_tests::{init, MockTask};
+    use crate::task_tests::{init, MockTask};
     init();
     extern "C" fn cpu() -> usize {
         0

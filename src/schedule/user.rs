@@ -199,12 +199,12 @@ pub(crate) fn leave_region() {
 
 #[cfg(feature = "vdso_only")]
 pub(crate) fn start_current_task() {
-    use crate::{SMPVirtImpl, Task, TaskIdentity, TaskIdentityVirtImpl, SMP};
+    use crate::{SMPVirtImpl, Task, SMP};
     if !USER_STATE.enabled() {
         return;
     }
     let task = crate::current::get_current_task();
-    let tid = unsafe { TaskIdentityVirtImpl::from_ptr(task.to_ptr()) }.tid();
+    let tid = task.tid(); // RF-09：身份直接走同一 Task vtable，不再单独注册。
     USER_STATE.start_task(
         SMPVirtImpl::cpu_id(),
         task.to_ptr() as usize,
@@ -256,5 +256,5 @@ pub(crate) unsafe extern "C" fn poll_body(
 mod test_asm;
 
 #[cfg(test)]
-#[path = "../../scripts/code-check/user-scheduler-tests.rs"]
+#[path = "../../scripts/code-check/host/user_scheduler.rs"]
 mod tests;

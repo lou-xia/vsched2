@@ -69,6 +69,10 @@ fn new_pools() -> [LazyInit<SpinMutex<StackHandler>>; 2] {
 
 fn release(pool: &mut StackHandler) {
     // 测试没有活动硬件栈，结束时显式释放 mock，不能把这种清理当成生产回收时序。
+    pool.reap_retired();
+    if let Some(entry) = pool.entry_stack.take() {
+        unsafe { StackVirtImpl::from_mut(entry.object as *mut ()) }.dealloc();
+    }
     if let Some(stack) = pool.current_stack.take() {
         stack.dealloc();
     }
@@ -78,6 +82,52 @@ fn release(pool: &mut StackHandler) {
     while let Some((&addr, _)) = pool.free_stacks.iter().next() {
         pool.free_stacks.remove(&addr).unwrap().dealloc();
     }
+}
+
+#[test]
+fn rf05_shadow_stack_handoff_does_not_retire_paused_stack() {
+    init();
+    let mut source = StackHandler::new();
+    let mut target = StackHandler::new();
+    let (active, freed) = new_stack();
+    let object = active as *mut _ as usize;
+    source.current_stack = Some(active);
+    source.suspend_shadow(object);
+    assert!(source.current_stack.is_none() && source.free_stacks.is_empty());
+    source.reap_retired();
+    assert_eq!(freed.load(Ordering::Acquire), 0);
+    let (unused, unused_freed) = new_stack();
+    target.entry_stack = Some(crate::UserStack {object: unused as *mut _ as usize, sp: unused.base() as usize});
+    target.restore_shadow(object);
+    // 恢复后立即再次 trap，本域还没有执行 reap，必须保留同一个入口空栈。
+    target.suspend_shadow(object);
+    target.restore_shadow(object);
+    assert_eq!(freed.load(Ordering::Acquire), 0);
+    target.reap_retired();
+    assert_eq!(target.free_stacks.len(), 1);
+    assert_eq!(unused_freed.load(Ordering::Acquire), 0);
+    assert_eq!(target.current_stack.as_ref().unwrap().base() as usize,
+        unsafe {StackVirtImpl::from_ptr(object as *const ())}.base() as usize);
+    release(&mut source);
+    release(&mut target);
+    assert_eq!(freed.load(Ordering::Acquire), 1);
+    assert_eq!(unused_freed.load(Ordering::Acquire), 1);
+}
+
+#[test]
+fn rf05_unused_entry_is_reused_without_calling_stack_methods_in_handoff() {
+    init();
+    let mut pool = StackHandler::new();
+    let (unused, freed) = new_stack();
+    let object = unused as *mut _ as usize;
+    pool.entry_stack = Some(crate::UserStack {object, sp: unused.base() as usize});
+    pool.restore_shadow(0); // 借用任务栈，不占用调度器 current_stack。
+    pool.suspend_shadow(0);
+    pool.reuse_spare_entry();
+    assert_eq!(pool.entry_stack.as_ref().unwrap().object, object);
+    pool.adopt_entry();
+    release(&mut pool);
+    assert_eq!(freed.load(Ordering::Acquire), 1);
 }
 
 #[test]

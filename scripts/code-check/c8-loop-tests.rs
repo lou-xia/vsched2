@@ -54,6 +54,7 @@ fn c8_receive_before_wait_sets_yield_and_blocked_notification_publishes_once() {
             ReceiveEntry {
                 task: task.to_ptr().cast_mut(),
                 data: 7,
+                epoch: 0,
             },
             0,
         )
@@ -72,6 +73,7 @@ fn c8_receive_before_wait_sets_yield_and_blocked_notification_publishes_once() {
                 ReceiveEntry {
                     task: task.to_ptr().cast_mut(),
                     data,
+                    epoch: 0,
                 },
                 0,
             )
@@ -138,6 +140,7 @@ fn c8_process_selection_uses_single_ready_and_receive_summary() {
             ReceiveEntry {
                 task: core::ptr::without_provenance_mut(1),
                 data: 1,
+                epoch: 0,
             },
             2,
         )

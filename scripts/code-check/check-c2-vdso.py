@@ -38,6 +38,16 @@ if "--c9" in sys.argv[2:]:
     exports.extend(["register_idle_task", "idle_entry"])
 if "--c10" in sys.argv[2:]:
     exports.extend(["kernel_init_main", "kernel_init_secondary", "process_init", "user_init", "process_drop"])
+# RF-05：新增接口与旧 ABI 同时核对，不把仅能编译当作已经正确导出。
+runtime = "enable_managed_shadows" in source
+if runtime:
+    exports.extend(["init_vtable_ShadowRuntime", "register_current_notification", "notification_epoch",
+                    "close_notification", "notify_registered", "enable_managed_shadows",
+                    "capture_user_continuation", "shadow_trap_id", "shadow_target_task",
+                    "finish_shadow_trap", "dispose_shadow_trap"])
+    # RF-06/07：保持旧导出兼容，同时检查新用户协议与一次性清理入口。
+    exports.extend(["init_vtable_TaskIdentity", "configure_user_scheduler", "enter_user_scheduler",
+                    "leave_user_scheduler", "cleanup_user_task"])
 for symbol in exports:
     match = re.search(r"\s([0-9a-f]+)\s+\d+\s+FUNC\s+GLOBAL[^\n]*\b" + symbol + r"(?:@@vdso)?\s*$", symbols, re.M)
     assert match, f"missing export: {symbol}"
@@ -46,6 +56,25 @@ for symbol in exports:
     offset = int(re.search(r"base \+ 0x([0-9a-f]+)", section).group(1), 16)
     assert address == offset, (symbol, address, offset)
 print("C2 vDSO: Task 20 entries and IRQ/Task/TrapInfo offsets verified")
+if runtime:
+    identity = source.split("pub fn init_vtable_TaskIdentity<T:TaskIdentity>()", 1)[1].split("pub fn ", 1)[0]
+    assert re.findall(r"T::(\w+) as usize", identity) == ["tid"]
+    block = source.split("pub fn init_vtable_ShadowRuntime<T:ShadowRuntime>()", 1)[1].split("pub fn ", 1)[0]
+    assert re.findall(r"T::(\w+) as usize", block) == [
+        "allocate", "release", "prepare_suspend", "prepare_restore", "discard"]
+    for name in ["finish_shadow_trap", "dispose_shadow_trap", "cleanup_user_task"]:
+        assert re.search(r"pub " + name + r': Option<unsafe extern "C" fn\(', source), name
+        assert re.search(r"pub unsafe fn " + name + r"\(", source), name
+    print("RF vDSO: stable notification / managed K exports, five-slot vtable and unsafe signatures verified")
+    # 入口范围取自最终链接符号，不硬编码 VA 或依赖源码行号。
+    final_symbols = subprocess.check_output(["readelf", "--syms", "--wide", str(output / "libvsched2.so")], text=True)
+    for begin, end in [("__vsched_region_begin", "__vsched_region_end"), ("__vsched_poll_return", "__vsched_poll_end")]:
+        def address(name):
+            match = re.search(r"\s([0-9a-f]+)\s+\d+\s+\S+\s+\S+\s+\S+\s+(?!UND)\S+\s+" + name + r"\s*$", final_symbols, re.M)
+            assert match, name
+            return int(match.group(1), 16)
+        assert address(begin) < address(end), (begin, end)
+    print("RF user scheduler: identity slot, cleanup ABI and linked entry windows verified")
 if check_c5:
     # VD-02/03 审核：不能只确认 ELF；调用表和 wrapper 也必须保留 unsafe/C ABI。
     for name in ["shared_notify", "retry_shared_wake"]:

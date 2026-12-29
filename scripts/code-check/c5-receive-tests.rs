@@ -7,6 +7,7 @@ fn entry(id: usize) -> ReceiveEntry {
     ReceiveEntry {
         task: id as *mut (),
         data: id as u64 ^ 0x1234_5678_9abc_def0,
+        epoch: 0,
     }
 }
 
@@ -17,6 +18,7 @@ fn c5_fifo_capacity_priority_and_failure_returns_entry() {
     let invalid = ReceiveEntry {
         task: core::ptr::null_mut(),
         data: 42,
+        epoch: 0,
     };
     assert_eq!(
         queue.try_push(invalid, HIGHEST_PRIORITY),

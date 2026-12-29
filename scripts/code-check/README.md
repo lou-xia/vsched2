@@ -16,6 +16,9 @@
 | c8-loop-tests.rs | 复用 C2 mock，直接调用 main_loop 的交接/搬运/K 范围函数及进程摘要选择：让权/退出、接收数据/提前唤醒、共享计数分流；C4 测试补入口标量交接和延迟回收 |
 | c9-idle-tests.rs | 复用同一 mock，检查 per-CPU 唯一登记/非法对象、idle 让权留槽/中断不入队、K 范围和睡眠前最终复查 |
 | c10-lifecycle-tests.rs | 复用 C2 mock，6 项检查隐藏预留/发布/注销/复用、并发分配、主次核顺序、重复构造及活跃引用残留；不模拟 OS 强制取消 |
+| runtime-lifecycle-tests.rs、runtime-task-tests.rs | 等待/请求取消、稳定通知、池化 K 完成/脱离/恢复及安全 Coroutine 清理，复用生产代码和 C2 mock |
+| user-scheduler-tests.rs | 区间嵌套、入口窗口、业务身份发布/跨 CPU 快照；实际执行相同 x86_64 入口/poll 返回汇编，不访问 VVAR |
+| user-entry-smoke.rs | code-check feature 专用，C10 最小内核实际执行 RV64 入口及最终符号窗口；不提供正常 so 的测试 ABI |
 | c8-kernel-smoke/ | 独立静态链接测试内核，执行实际 S 态、调度循环、RV64 线程保存/恢复和栈上数据检查；不修改 OS 仓，不验证用户映射、动态 vDSO 加载或真实多核 |
 | c8-kernel-smoke/src/retired_test.rs | C8-15：复用 timer/sret 汇编，检查中断恢复后的 Ready、Pending/Yield、Pending/JustBlock、Pending/Block 返回后立即恢复 Thread；旧代码可复现单槽非空 panic |
 | check-c2-state-access.py | C2 原始状态访问与旧接口回归审计；不是 Rust 语义证明 |

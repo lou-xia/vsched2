@@ -69,7 +69,7 @@ fn waiting_first_message_and_opaque_delivery() {
     queues
         .retry(&mut pending, |pid, task, data, priority| {
             receives
-                .send(&processes, pid, ReceiveEntry { task, data }, priority)
+                .send(&processes, pid, ReceiveEntry::direct(task, data), priority)
                 .map_err(|(e, _)| e)
         })
         .unwrap();
@@ -79,7 +79,8 @@ fn waiting_first_message_and_opaque_delivery() {
         receiver.try_pop(),
         Some(ReceiveEntry {
             task: waiter().task,
-            data: 77
+            data: 77,
+            epoch: 0,
         })
     );
     assert!(receiver.is_drained());
@@ -101,6 +102,7 @@ fn full_receive_retry_retains_exactly_one_notification() {
                 ReceiveEntry {
                     task: waiter().task,
                     data: data as u64,
+                    epoch: 0,
                 },
                 HIGHEST_PRIORITY,
             )
@@ -111,7 +113,7 @@ fn full_receive_retry_retains_exactly_one_notification() {
     let mut pending = queues.notify(id, 99).unwrap().unwrap();
     let send = |pid, task, data, priority| {
         receives
-            .send(&processes, pid, ReceiveEntry { task, data }, priority)
+            .send(&processes, pid, ReceiveEntry::direct(task, data), priority)
             .map_err(|(e, _)| e)
     };
     for _ in 0..2 {

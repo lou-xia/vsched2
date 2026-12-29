@@ -8,6 +8,40 @@ use vdso_helper::{trait_interface, use_mut_cfg};
 
 use_mut_cfg!();
 
+// RF-06：新协议的可选身份接口，原 Task vtable 保持不变；只在对象所属域调用。
+trait_interface! {
+    /// 用户运行时在首次业务任务运行前注册；tid 在本运行时实例内唯一且非零。
+    pub trait TaskIdentity {
+        /// 不可变域内身份，不使用会随内核服务切换的执行 pid 替代。
+        fn tid(&self) -> usize;
+    }
+}
+
+// RF-05：独立可选 vtable，不改变 Task 的既有 20 项及旧 OS 的注册顺序。
+trait_interface! {
+    /// 池化 K 的 OS 适配；所有方法只在内核调用，不访问或析构用户 Task/Stack 对象。
+    pub trait ShadowRuntime {
+        /// 分配完整 K/记录；失败可返回空，由宿主既有失败策略终止，不退回绑定等待。
+        /// 未入队、内核身份、稳定独立的 trap 存储；不能依赖暂停用户锁或重入调度。
+        fn allocate() -> *mut crate::ShadowRecord;
+        /// 独立记录已无现场/服务引用时释放；用户资源由其所属域另外结清。
+        /// 不得保留调用过完成接口的旧 K 指针；服务只用 TrapId 按本次调用取得访问权。
+        fn release(record: *mut crate::ShadowRecord);
+        /// 区间外现场交出本核资源前，处理 OS 自身的 CPU/TLS 相关记录。
+        /// 用户栈描述符由库转交；本回调不重复修改其所有权，不调用用户 Stack/Task 方法。
+        fn prepare_suspend(saved: crate::UserContinuation) -> bool;
+        /// 恢复前重建用户身份/实际栈记录及 TLS 的平台部分。
+        /// 只交接标量；不得在内核执行用户 Stack/Task vtable，不回滚共享队列。
+        /// OS 必须已提供完成/清理的最终现场；失败返回 pid=0，禁止继续 sret。
+        /// 返回本次实际恢复的标量身份；UserCleanup 不能继续声称 CURRENT_TASK 是旧 U。
+        fn prepare_restore(task: *mut (), saved: crate::UserContinuation, disposition: crate::ShadowDisposition) -> crate::UserContinuation;
+        /// 整体废弃现场后移交 OS 资源责任；不执行用户 vtable，不在内核析构用户对象。
+        /// 对用户栈/在途 I/O 的映射引用须按所属域清理协议另外结清。
+        /// 同域已停止其它执行者和新增发布；保护区的半完成槽不能套普通脱离断言。
+        fn discard(saved: crate::UserContinuation);
+    }
+}
+
 // C1 审核：新增独立 IRQ vtable，用户/内核各注册自己的实现，不靠 IN_KERNEL 动态选择。
 // 依据：doc/design/irq-interface.md「接口」「vtable 初始化」。
 trait_interface! {
@@ -71,6 +105,8 @@ trait_interface! {
         /// 不需修改任务状态，不需开关中断（调用此函数时一定已经关中断）。
         ///
         /// 调用此函数时，`self`一定是当前任务。
+        /// RF-06：新用户协议由 yield/park/block/exit 在调用前进入保护；自定义直接调用者
+        /// 必须先 enter_user_scheduler，再取得 CPU/栈槽。不能等到 raw_thread_entry 后才补标记。
         fn resched(&self);
         /// C2-01 审核：恢复同特权级线程上下文；不切地址空间或设置当前栈，依据 Q-064。
         /// C8-10 审核：内核恢复时 IRQ 保持关闭，实际恢复后由返回包装/首次启动包装调用
@@ -84,6 +120,9 @@ trait_interface! {
         /// 恢复协程上下文，函数返回时自动保存了协程上下文。
         /// C8-04 审核：内部 resched 暂存的 Thread 已恢复且 poll 正常返回后，OS 适配须清除
         /// 过期 Thread 栈所有权并报告 Coroutine；当前活动栈交还调度循环，不能在 poll 内释放。
+        /// RF-06：新用户协议下，callback 包含业务 poll，期间允许迁移；如 wrapper 还会访问
+        /// per-CPU 状态，须在业务前完成并结束保护，或在业务返回后显式 enter_user_scheduler。
+        /// 正常返回前须配对结束额外保护；只读写本任务字段无需额外标记。
         fn poll(&self, cx: &mut core::task::Context<'_>) -> Poll<isize>;
         /// 获取线程上下文保存的`Stack`指针。
         /// C8-09 审核：普通 Thread/内核 Trap 使用；完整独立保存的用户 K 不要求提供此指针。

@@ -6,8 +6,12 @@ use spin::mutex::SpinMutex;
 
 use crate::{task_state::TaskStateGuard, ContextType, Task, TaskState, TaskVirtImpl, PROCESS_NUM};
 
+/// RF-08：旧绑定协议的单核槽；task 是内核 K，user 只保存原用户身份值，不能在内核解引用。
+/// 槽位与 CPU 一一对应；运行状态在 K 的状态锁下维护，槽内不另造一套任务状态。
 struct ShadowSlot {
+    /// OS 创建并登记的内核 K；保存区属于它，登记后保活到 CPU 停止。
     task: AtomicPtr<()>,
+    /// 本次 trap 前的 CURRENT_TASK 值；可能为空/过渡值，不能据它推断可修改某个 U。
     user: AtomicPtr<()>,
     // C8-04 审核：旧 C6 回收槽保留供后续审核；活跃路径已统一用本域 StackHandler.retired_stack。
     retired_stack: AtomicPtr<()>,
@@ -23,6 +27,7 @@ impl ShadowSlot {
     }
 }
 
+/// RF-08：原 per-CPU 绑定 K 登记表。新池化协议在 pool.rs，二者不混合登记。
 pub(crate) struct ShadowTasks<const N: usize> {
     slots: [ShadowSlot; N],
     // C6-01 审核：只保护启动登记/跨 CPU 去重；trap/完成/恢复均不等待这把注册锁。

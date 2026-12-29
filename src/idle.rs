@@ -107,6 +107,17 @@ impl<const N: usize> IdleTasks<N> {
 // C9-09 审核：这是 idle 任务的睡前复查，不是另一套任务选择；范围复用调度器的 K 规则。
 #[cfg(feature = "vdso_only")]
 fn idle_has_work() -> bool {
+    // RF-05：池化模式仍受本核绑定 K 限制；只检查本核有资格的内核候选，不为空转唤醒。
+    if current::USE_SHADOW_POOL.load(Ordering::Acquire) {
+        let cpu = SMPVirtImpl::cpu_id();
+        if !current::SHADOW_POOL.bound_ready(cpu).is_null() { return true; }
+        if !current::SHADOW_POOL.user_allowed(cpu) {
+            return get_kernel_scheduler().has_eligible(|p| current::SHADOW_POOL.eligible(p, false));
+        }
+        let priority = get_kernel_scheduler().eligible_priority(|p| current::SHADOW_POOL.eligible(p, true));
+        return get_vvar_data!(PROCESS_INFO_TABLE)
+            .highest_prio_with_kernel(0, get_vvar_data!(RECEIVE_QUEUES), Some(priority)).is_some();
+    }
     let ptr = current::SHADOW_TASKS.get(SMPVirtImpl::cpu_id());
     let shadow = (!ptr.is_null()).then(|| unsafe { TaskVirtImpl::from_ptr(ptr) });
     match kernel_scope(shadow) {

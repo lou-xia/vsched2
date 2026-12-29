@@ -1,11 +1,11 @@
 //! C10-07 审核：同一 S 态测试内核的正常生命周期 API；私有区用测试别名，不创建用户页表。
 use super::*;
 
-// 一次只测一个已停止的新进程，三个私有符号首次翻译时领取独立的零初始化 backing。
+// RF-03：增加通知登记表的私有别名；一次只测一个已停止的新进程，不建立真实用户映射。
 // 这里模拟映射/存活期，不改变库代码；LazyInit/本地 BlockQueues 的初始状态按现有契约为零。
-static PRIVATE: [Buffer<262144>; 3] = [const { Buffer(UnsafeCell::new([0; 262144])) }; 3];
-static KEYS: [AtomicUsize; 3] = [const { AtomicUsize::new(0) }; 3];
-static LENGTHS: [AtomicUsize; 3] = [const { AtomicUsize::new(0) }; 3];
+static PRIVATE: [Buffer<262144>; 4] = [const { Buffer(UnsafeCell::new([0; 262144])) }; 4];
+static KEYS: [AtomicUsize; 4] = [const { AtomicUsize::new(0) }; 4];
+static LENGTHS: [AtomicUsize; 4] = [const { AtomicUsize::new(0) }; 4];
 static RELEASES: AtomicUsize = AtomicUsize::new(0);
 struct TestVspace;
 static VSPACE: TestVspace = TestVspace;
@@ -44,6 +44,9 @@ impl VSpace for TestVspace {
 }
 
 pub(super) fn check() {
+    // RF-06：在旧回归前实跑同一套入口汇编，不建立假用户页表或模拟跨核恢复。
+    vsched2::code_check::user_entry();
+    line("RF user scheduler entry assembly PASS");
     init_vtable_UserData(
         Mapping::get_user_data as *const () as usize,
         Mapping::get_user_addr as *const () as usize,

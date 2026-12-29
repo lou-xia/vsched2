@@ -43,7 +43,11 @@ mod c9_tests;
 #[path = "c10-lifecycle-tests.rs"]
 mod c10_tests;
 
-struct MockTask {
+// RF-03/04：使用同一组 Task vtable，新增测试仍从原验证入口运行。
+#[path = "runtime-task-tests.rs"]
+mod runtime_tests;
+
+pub(crate) struct MockTask {
     locked: AtomicBool,
     state: AtomicU8,
     action: AtomicU64,
@@ -60,7 +64,7 @@ struct MockTask {
 }
 
 impl MockTask {
-    fn new(kind: ContextType) -> &'static Self {
+    pub(crate) fn new(kind: ContextType) -> &'static Self {
         Self::with_priority(kind, HIGHEST_PRIORITY)
     }
 
@@ -81,7 +85,7 @@ impl MockTask {
         }))
     }
 
-    fn task(&'static self) -> &'static TaskVirtImpl {
+    pub(crate) fn task(&'static self) -> &'static TaskVirtImpl {
         unsafe { TaskVirtImpl::from_ptr(self as *const Self as *const ()) }
     }
 
@@ -242,7 +246,7 @@ impl UserData for MockUserData {
     }
 }
 
-fn init() {
+pub(crate) fn init() {
     INIT.call_once(|| {
         // C2-11 审核：注册全量目标签名，参数顺序还由 vDSO 生成物检查复核。
         init_vtable_Task(
@@ -622,6 +626,7 @@ fn c5_receive_entry_can_use_existing_early_and_late_wake_handoff() {
                 ReceiveEntry {
                     task: task.to_ptr() as *mut (),
                     data: 42,
+                    epoch: 0,
                 },
                 HIGHEST_PRIORITY,
             )

@@ -91,6 +91,8 @@
 | [C8 延迟栈回收补修](plans/0003-scheduler-refactor/c8-stack-followups.md) | plan 实施记录 | trap 恢复后的 poll 公共出口回收、旧 helper 停用及真实定时回归 | active | 保留单槽和断言，不改变公开 ABI；完整跨核/用户路径仍待 OS 验收 |
 | [C9 idle 登记与恢复](plans/0003-scheduler-refactor/c9-idle.md) | plan 实施记录 | per-CPU idle、最终复查、定时中断与专属恢复 | active | 库内及单 hart 内核验证；OS/多核适配仍待验收 |
 | [C10 初始化与正常注销](plans/0003-scheduler-refactor/c10-lifecycle.md) | plan 实施记录 | 启动顺序、进程预留/发布及正常关闭残留检查 | active | 库内及最小生命周期验证；完整映射/外部引用仍需 OS 验收 |
+| [实现问题补修](plans/0003-scheduler-refactor/runtime-followups.md) | plan 实施记录 | 已确认的等待、通知和 K 问题补修及接口影响 | active | 与问题记录配套，保留 OS 适配/验收边界 |
+| [用户调度边界补修](plans/0003-scheduler-refactor/user-scheduler-boundaries.md) | plan 实施记录 | 逐路径区间、身份发布、本域清理及代码归位 | active | 库侧补齐，真实用户/多核由 OS 接入验收 |
 | [async-os 适配分析](../../async-os/docs/analysis/os-adaptation/README.md) | analysis | async-os 现状、OS 侧改动与测试计划（与 vsched2 分析分开） | draft | 位于 async-os 仓；后续另立 OS 适配计划 |
 | [重构后设计图/](draft/重构后设计图/) | design 素材 | 项目结构图；调度循环图已移至 [design/scheduling-loop/](design/scheduling-loop/) | draft | 项目结构图后续迁入 `design/` |
 | [调度器可重入设计文档](draft/可重入分析/调度器可重入设计文档.md) | analysis | 可重入问题、共享数据、时点分析 | draft | 目标→`design/reentrancy.md` + `design/kernel-shadow-task.md`；分析→`analysis/reentrancy/` |

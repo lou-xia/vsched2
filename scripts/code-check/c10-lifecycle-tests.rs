@@ -34,6 +34,7 @@ fn c10_reserved_process_is_hidden_until_publish_and_unregister_releases_once() {
     let entry = ReceiveEntry {
         task: core::ptr::without_provenance_mut(7),
         data: 42,
+        epoch: 0,
     };
     table.table[pid].highest_prio.store(0, Ordering::Release);
     assert_eq!(table.highest_prio_process(0, &receives), None);
